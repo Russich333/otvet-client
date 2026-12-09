@@ -404,8 +404,7 @@ fun QuestionCard(
                 IconButton(
                     onClick = {
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            putExtra(Intent.EXTRA_TEXT, "${topic.title}
-https://otvet.mail.ru/question/${topic.id}")
+                            putExtra(Intent.EXTRA_TEXT, "${topic.title}\nhttps://otvet.mail.ru/question/${topic.id}")
                             type = "text/plain"
                         }
                         context.startActivity(Intent.createChooser(sendIntent, null))

@@ -202,8 +202,7 @@ object BlocklistManager {
         }
 
         if (!jsonHandled) {
-            trimmed.split("
-", "", ",", ";")
+            trimmed.split("\n", "\r", ",", ";")
                 .map { it.trim().removePrefix("@") }
                 .filter { it.isNotEmpty() }
                 .forEach { token ->

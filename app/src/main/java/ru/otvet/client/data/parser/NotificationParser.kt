@@ -140,7 +140,7 @@ object NotificationParser {
 
     private fun extractTopicIdFromUrl(url: String?): Long? {
         if (url.isNullOrBlank()) return null
-        val match = Regex("/question/(\d+)").find(url) ?: Regex("topic_id=(\d+)").find(url)
+        val match = Regex("""/question/(\d+)""").find(url) ?: Regex("""topic_id=(\d+)""").find(url)
         return match?.groupValues?.getOrNull(1)?.toLongOrNull()
     }
 
