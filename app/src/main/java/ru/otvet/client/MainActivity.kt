@@ -1,0 +1,376 @@
+package ru.otvet.client
+
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import coil.compose.AsyncImage
+import ru.otvet.client.data.model.SpaceItem
+import ru.otvet.client.data.network.SessionManager
+import ru.otvet.client.ui.components.OtvetBrandLogo
+import ru.otvet.client.ui.screens.*
+import ru.otvet.client.ui.theme.*
+import ru.otvet.client.viewmodel.OtvetViewModel
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            OtvetTheme {
+                OtvetMainApp()
+            }
+        }
+    }
+}
+
+private data class BottomTabDef(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OtvetMainApp(viewModel: OtvetViewModel = viewModel()) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: "feed"
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(viewModel.actionMessage) {
+        viewModel.actionMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.actionMessage = null
+        }
+    }
+
+    val bottomTabs = remember {
+        listOf(
+            BottomTabDef("feed", "Главная", Icons.Rounded.Home, Icons.Outlined.Home),
+            BottomTabDef("my_feed", "Моя лента", Icons.Rounded.Favorite, Icons.Outlined.FavoriteBorder),
+            BottomTabDef("create", "Создать", Icons.Rounded.AddBox, Icons.Outlined.AddBox),
+            BottomTabDef("spaces", "Пространства", Icons.Rounded.GridView, Icons.Outlined.GridView),
+            BottomTabDef("profile", "Профиль", Icons.Rounded.Person, Icons.Outlined.Person)
+        )
+    }
+
+    fun navigateToTab(route: String) {
+        navController.navigate(route) {
+            popUpTo("feed") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun openSpaceInTab(space: SpaceItem) {
+        viewModel.openSpace(space)
+        navigateToTab("spaces")
+    }
+
+    fun openUserProfile(rawUsername: String) {
+        val clean = rawUsername.trim().removePrefix("@")
+        if (clean.isBlank() || clean == "anonymous") return
+        val myUname = viewModel.userProfile?.username ?: SessionManager.getUsername()
+        if (myUname.isNotBlank() && clean.equals(myUname, ignoreCase = true)) {
+            navigateToTab("profile")
+        } else {
+            viewModel.loadForeignProfile(clean)
+            navController.navigate("user/${Uri.encode(clean)}")
+        }
+    }
+
+    val isMainTab = currentRoute in bottomTabs.map { it.route }
+    val topAvatarUrl = viewModel.userProfile?.resolvedAvatarUrl()
+        ?: SessionManager.getAvatarUrl().ifBlank { null }
+
+    Scaffold(
+        containerColor = BgDark,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            if (isMainTab) {
+                Column(modifier = Modifier.background(BgDark)) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = BgDark),
+                        navigationIcon = {
+                            IconButton(
+                                onClick = {
+                                    viewModel.closeSpace()
+                                    navigateToTab("spaces")
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Menu,
+                                    contentDescription = "Пространства",
+                                    tint = TextSecondary
+                                )
+                            }
+                        },
+                        title = { OtvetBrandLogo() },
+                        actions = {
+                            IconButton(onClick = { navController.navigate("search") }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Поиск",
+                                    tint = TextPrimary
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SurfaceElevated)
+                                    .clickable { navController.navigate("notifications") },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        if (viewModel.unreadCount > 0) {
+                                            Badge(containerColor = DownvoteRed) {
+                                                Text(
+                                                    text = if (viewModel.unreadCount > 99) "99+" else viewModel.unreadCount.toString(),
+                                                    fontSize = 9.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Notifications,
+                                        contentDescription = "Уведомления",
+                                        tint = TextPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { navigateToTab("profile") }) {
+                                if (topAvatarUrl != null) {
+                                    AsyncImage(
+                                        model = topAvatarUrl,
+                                        contentDescription = "Профиль",
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(SurfaceElevated),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AccountCircle,
+                                        contentDescription = "Профиль",
+                                        tint = if (viewModel.isLoggedIn) AccentBlueBright else TextSecondary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+                        }
+                    )
+                    HorizontalDivider(color = CardBorder, thickness = 0.6.dp)
+                }
+            }
+        },
+        bottomBar = {
+            if (isMainTab) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(NavBarBg)
+                        .navigationBarsPadding()
+                ) {
+                    HorizontalDivider(color = CardBorder, thickness = 0.75.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(60.dp)
+                            .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        bottomTabs.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            val tint = if (selected) TextPrimary else TextSecondary
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clickable {
+                                        if (tab.route == "spaces" && currentRoute == "spaces") {
+                                            viewModel.closeSpace()
+                                        }
+                                        navigateToTab(tab.route)
+                                    },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.label,
+                                    tint = tint,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = tab.label,
+                                    color = tint,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            NavHost(
+                navController = navController,
+                startDestination = "feed",
+                enterTransition = { fadeIn(animationSpec = tween(200)) },
+                exitTransition = { fadeOut(animationSpec = tween(160)) }
+            ) {
+                composable("feed") {
+                    FeedScreen(
+                        viewModel = viewModel,
+                        onOpenQuestion = { id -> navController.navigate("question/$id") },
+                        onOpenSpace = { sp -> openSpaceInTab(sp) },
+                        onOpenUserProfile = { u -> openUserProfile(u) }
+                    )
+                }
+                composable("my_feed") {
+                    MyFeedScreen(
+                        viewModel = viewModel,
+                        onOpenQuestion = { id -> navController.navigate("question/$id") },
+                        onOpenSpace = { sp -> openSpaceInTab(sp) },
+                        onOpenUserProfile = { u -> openUserProfile(u) }
+                    )
+                }
+                composable("create") {
+                    CreateQuestionScreen(
+                        viewModel = viewModel,
+                        onQuestionPublished = { newId -> navController.navigate("question/$newId") }
+                    )
+                }
+                composable("spaces") {
+                    SpacesScreen(
+                        viewModel = viewModel,
+                        onOpenQuestion = { id -> navController.navigate("question/$id") },
+                        onOpenUserProfile = { u -> openUserProfile(u) }
+                    )
+                }
+                composable("profile") {
+                    ProfileScreen(
+                        viewModel = viewModel,
+                        onOpenQuestion = { id -> navController.navigate("question/$id") },
+                        onOpenSpace = { sp -> openSpaceInTab(sp) },
+                        onOpenBlacklist = { navController.navigate("blacklist") },
+                        onOpenUserProfile = { u -> openUserProfile(u) }
+                    )
+                }
+                composable(
+                    route = "search",
+                    enterTransition = { slideInHorizontally(initialOffsetX = { it / 3 }) + fadeIn(tween(220)) },
+                    exitTransition = { slideOutHorizontally(targetOffsetX = { it / 3 }) + fadeOut(tween(180)) }
+                ) {
+                    SearchScreen(
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack() },
+                        onOpenQuestion = { id -> navController.navigate("question/$id") },
+                        onOpenSpace = { sp -> openSpaceInTab(sp) },
+                        onOpenUserProfile = { u -> openUserProfile(u) }
+                    )
+                }
+                composable(
+                    route = "notifications",
+                    enterTransition = { slideInHorizontally(initialOffsetX = { it / 3 }) + fadeIn(tween(220)) },
+                    exitTransition = { slideOutHorizontally(targetOffsetX = { it / 3 }) + fadeOut(tween(180)) }
+                ) {
+                    NotificationsScreen(
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack() },
+                        onOpenQuestion = { id -> navController.navigate("question/$id") },
+                        onOpenUserProfile = { u -> openUserProfile(u) }
+                    )
+                }
+                composable(
+                    route = "blacklist",
+                    enterTransition = { slideInHorizontally(initialOffsetX = { it / 3 }) + fadeIn(tween(220)) },
+                    exitTransition = { slideOutHorizontally(targetOffsetX = { it / 3 }) + fadeOut(tween(180)) }
+                ) {
+                    BlacklistScreen(
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+                composable(
+                    route = "user/{username}",
+                    arguments = listOf(navArgument("username") { type = NavType.StringType }),
+                    enterTransition = { slideInHorizontally(initialOffsetX = { it / 3 }) + fadeIn(tween(220)) },
+                    exitTransition = { slideOutHorizontally(targetOffsetX = { it / 3 }) + fadeOut(tween(180)) }
+                ) { entry ->
+                    val uname = Uri.decode(entry.arguments?.getString("username").orEmpty())
+                    UserProfileScreen(
+                        username = uname,
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack() },
+                        onOpenQuestion = { id -> navController.navigate("question/$id") },
+                        onOpenSpace = { sp -> openSpaceInTab(sp) },
+                        onOpenUserProfile = { u -> openUserProfile(u) }
+                    )
+                }
+                composable(
+                    route = "question/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.LongType }),
+                    enterTransition = { slideInHorizontally(initialOffsetX = { it / 3 }) + fadeIn(tween(220)) },
+                    exitTransition = { slideOutHorizontally(targetOffsetX = { it / 3 }) + fadeOut(tween(180)) }
+                ) { entry ->
+                    val id = entry.arguments?.getLong("id") ?: 0L
+                    QuestionDetailScreen(
+                        topicId = id,
+                        viewModel = viewModel,
+                        onBack = { navController.popBackStack() },
+                        onOpenSpace = { sp -> openSpaceInTab(sp) },
+                        onOpenUserProfile = { u -> openUserProfile(u) }
+                    )
+                }
+            }
+        }
+    }
+}
