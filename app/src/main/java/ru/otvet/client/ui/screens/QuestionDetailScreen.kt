@@ -100,8 +100,7 @@ fun QuestionDetailScreen(
     fun applyPrefixLine(current: TextFieldValue, prefix: String): TextFieldValue {
         val text = current.text
         val cursor = current.selection.start.coerceIn(0, text.length)
-        val lineStart = text.lastIndexOf('
-', (cursor - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+        val lineStart = text.lastIndexOf('\n', (cursor - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
         val newText = text.substring(0, lineStart) + prefix + text.substring(lineStart)
         return TextFieldValue(
             text = newText,
