@@ -1,6 +1,10 @@
 package ru.otvet.client.ui.components
 
 import android.content.Intent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +37,7 @@ import ru.otvet.client.ui.theme.*
 fun QuestionCard(
     topic: TopicItem,
     isCompact: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onUpvote: () -> Unit,
     onDownvote: () -> Unit,
@@ -41,10 +47,32 @@ fun QuestionCard(
     val parsed = remember(topic.content) { ContentParser.parse(topic.content) }
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val myReact = topic.myReaction()
+    val upScale by animateFloatAsState(
+        targetValue = if (myReact == 1) 1.22f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "upScale"
+    )
+    val downScale by animateFloatAsState(
+        targetValue = if (myReact == 2 || myReact == -1) 1.22f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "downScale"
+    )
+    val bookmarkScale by animateFloatAsState(
+        targetValue = if (topic.isSaved()) 1.18f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "bookmarkScale"
+    )
+    val bookmarkColor by animateColorAsState(
+        targetValue = if (topic.isSaved()) AccentBlue else TextSecondary,
+        label = "bookmarkColor"
+    )
+
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = CardDark)
@@ -54,7 +82,6 @@ fun QuestionCard(
                 .fillMaxWidth()
                 .padding(14.dp)
         ) {
-            // Header: Avatar, Nick, Time, Space, More menu
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -131,7 +158,6 @@ fun QuestionCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Title — strictly LEFT-aligned per user requirement
             Text(
                 text = topic.title,
                 color = TextPrimary,
@@ -142,7 +168,6 @@ fun QuestionCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Body text (hidden in compact mode if empty or truncated)
             if (!isCompact && parsed.text.isNotBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
@@ -157,7 +182,6 @@ fun QuestionCard(
                 )
             }
 
-            // Images gallery
             if (!isCompact && parsed.images.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -176,7 +200,6 @@ fun QuestionCard(
                 }
             }
 
-            // Tags row
             val tags = topic.tags.orEmpty().map { it.label() }.filter { it.isNotBlank() }
             if (tags.isNotEmpty() || topic.topicType == 2) {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -207,12 +230,10 @@ fun QuestionCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Footer: Upvote/Score/Downvote, Replies, Share, Bookmark
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val myReact = topic.myReaction()
                 IconButton(
                     onClick = onUpvote,
                     modifier = Modifier.size(32.dp)
@@ -221,7 +242,9 @@ fun QuestionCard(
                         imageVector = Icons.Rounded.ArrowDropUp,
                         contentDescription = "Лайк",
                         tint = if (myReact == 1) UpvoteGreen else TextSecondary,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier
+                            .size(28.dp)
+                            .scale(upScale)
                     )
                 }
                 Text(
@@ -242,7 +265,9 @@ fun QuestionCard(
                         imageVector = Icons.Rounded.ArrowDropDown,
                         contentDescription = "Дизлайк",
                         tint = if (myReact == 2 || myReact == -1) DownvoteRed else TextSecondary,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier
+                            .size(28.dp)
+                            .scale(downScale)
                     )
                 }
 
@@ -295,8 +320,10 @@ fun QuestionCard(
                     Icon(
                         imageVector = if (topic.isSaved()) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
                         contentDescription = "В закладки",
-                        tint = if (topic.isSaved()) AccentBlue else TextSecondary,
-                        modifier = Modifier.size(21.dp)
+                        tint = bookmarkColor,
+                        modifier = Modifier
+                            .size(21.dp)
+                            .scale(bookmarkScale)
                     )
                 }
             }

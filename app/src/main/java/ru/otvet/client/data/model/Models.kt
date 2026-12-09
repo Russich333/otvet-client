@@ -53,6 +53,94 @@ data class KarmaBreakdown(
     val discussion: Int = 0
 )
 
+data class UserProfile(
+    val id: Long = 0,
+    val username: String? = null,
+    val nick: String? = null,
+    val avatar: String? = null,
+    val bio: String? = null,
+    val banner: String? = null,
+    val level: Int = 0,
+    @SerializedName("created_at") val createdAt: String? = null
+) {
+    fun displayName(): String {
+        val n = nick?.trim().orEmpty()
+        if (n.isNotEmpty()) return n
+        val u = username?.trim().orEmpty()
+        if (u.isNotEmpty()) return u
+        return "user_$id"
+    }
+
+    fun rankTitle(): String = when (level) {
+        0 -> "Новичок"
+        1 -> "Ученик"
+        2 -> "Знаток"
+        3 -> "Профи"
+        4 -> "Мастер"
+        5 -> "Гуру"
+        6 -> "Мыслитель"
+        7 -> "Мудрец"
+        8 -> "Оракул"
+        9 -> "Гений"
+        else -> "Уровень $level"
+    }
+
+    fun resolvedAvatarUrl(): String? {
+        val raw = avatar?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        return when {
+            raw.startsWith("http://") || raw.startsWith("https://") -> raw
+            raw.startsWith("/") -> "https://otvet.mail.ru$raw"
+            else -> "https://otvet.mail.ru/api/pictures/images/$raw"
+        }
+    }
+}
+
+data class ProfileCountResponse(
+    val result: ProfileCountResult? = null
+)
+
+data class ProfileCountResult(
+    @SerializedName("user_id") val userId: Long = 0,
+    @SerializedName("topics_count") val topicsCount: Int = 0,
+    @SerializedName("replies_count") val repliesCount: Int = 0
+)
+
+data class SubscriptionCountResponse(
+    val total: Int = 0
+)
+
+data class ProfileRepliesResponse(
+    val result: ProfileRepliesResult? = null
+)
+
+data class ProfileRepliesResult(
+    val replies: List<UserProfileReply>? = null
+)
+
+data class UserProfileReply(
+    val id: Long = 0,
+    @SerializedName("topic_id") val topicId: Long = 0,
+    @SerializedName("topic_title") val topicTitle: String = "",
+    val content: JsonElement? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    val spaces: List<SpaceItem>? = null
+)
+
+data class BookmarksResponse(
+    val result: BookmarksResult? = null
+)
+
+data class BookmarksResult(
+    val bookmarks: List<BookmarkEntry>? = null
+)
+
+data class BookmarkEntry(
+    val id: Long = 0,
+    @SerializedName("entity_type") val entityType: Int = 0,
+    val entity: TopicItem? = null
+)
+
 data class ReactionResponse(
     val result: ReactionResult? = null
 )
@@ -60,17 +148,6 @@ data class ReactionResponse(
 data class ReactionResult(
     @SerializedName("user_reaction") val userReaction: Int? = null,
     @SerializedName("reaction_counter") val reactionCounter: List<ReactionCounter>? = null
-)
-
-data class PredictResponse(
-    val result: PredictResult? = null
-)
-
-data class PredictResult(
-    val id: Int? = null,
-    @SerializedName("major_cat") val majorCat: Int? = null,
-    val spaces: List<Int>? = null,
-    val tags: List<String>? = null
 )
 
 data class SimpleOkResponse(
@@ -196,7 +273,6 @@ data class SpaceItem(
     val icon: String? = null
 )
 
-// Request Payloads
 data class BookmarkRequest(
     @SerializedName("entity_id") val entityId: Long,
     val value: Boolean
@@ -239,16 +315,6 @@ data class CreateQuestionRequest(
     @SerializedName("author_id") val authorId: Long,
     val spaces: List<CreateQuestionSpace>,
     @SerializedName("group_id") val groupId: Int = 1
-)
-
-data class PredictItem(
-    val id: String = "0",
-    val text: String,
-    @SerializedName("user_tags") val userTags: List<String> = emptyList()
-)
-
-data class PredictRequest(
-    val data: List<PredictItem>
 )
 
 data class BestAnswerRequest(

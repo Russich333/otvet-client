@@ -48,7 +48,6 @@ fun CreateQuestionScreen(
         )
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Space selector
         Text("Пространство", color = TextSecondary, fontSize = 13.sp)
         Spacer(modifier = Modifier.height(6.dp))
         Box {

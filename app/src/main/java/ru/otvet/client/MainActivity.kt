@@ -3,6 +3,11 @@ package ru.otvet.client
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -14,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,6 +30,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import coil.compose.AsyncImage
+import ru.otvet.client.data.network.SessionManager
 import ru.otvet.client.ui.screens.*
 import ru.otvet.client.ui.theme.*
 import ru.otvet.client.viewmodel.OtvetViewModel
@@ -55,6 +63,8 @@ fun OtvetMainApp(viewModel: OtvetViewModel = viewModel()) {
     }
 
     val isMainTab = currentRoute in listOf("feed", "create", "profile")
+    val topAvatarUrl = viewModel.userProfile?.resolvedAvatarUrl()
+        ?: SessionManager.getAvatarUrl().ifBlank { null }
 
     Scaffold(
         containerColor = BgDark,
@@ -97,7 +107,7 @@ fun OtvetMainApp(viewModel: OtvetViewModel = viewModel()) {
                             )
                         }
                         IconButton(onClick = {
-                            viewModel.refreshMeta()
+                            viewModel.refreshProfile()
                             viewModel.actionMessage = if (viewModel.unreadCount > 0) {
                                 "Непрочитанных уведомлений: ${viewModel.unreadCount}"
                             } else {
@@ -125,12 +135,24 @@ fun OtvetMainApp(viewModel: OtvetViewModel = viewModel()) {
                                 restoreState = true
                             }
                         }) {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
-                                contentDescription = "Профиль",
-                                tint = if (viewModel.isLoggedIn) AccentBlue else TextSecondary,
-                                modifier = Modifier.size(26.dp)
-                            )
+                            if (topAvatarUrl != null) {
+                                AsyncImage(
+                                    model = topAvatarUrl,
+                                    contentDescription = "Профиль",
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(SurfaceElevated),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountCircle,
+                                    contentDescription = "Профиль",
+                                    tint = if (viewModel.isLoggedIn) AccentBlue else TextSecondary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
                         }
                     }
                 )
@@ -208,7 +230,12 @@ fun OtvetMainApp(viewModel: OtvetViewModel = viewModel()) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            NavHost(navController = navController, startDestination = "feed") {
+            NavHost(
+                navController = navController,
+                startDestination = "feed",
+                enterTransition = { fadeIn(animationSpec = tween(220)) },
+                exitTransition = { fadeOut(animationSpec = tween(180)) }
+            ) {
                 composable("feed") {
                     FeedScreen(
                         viewModel = viewModel,
@@ -222,9 +249,16 @@ fun OtvetMainApp(viewModel: OtvetViewModel = viewModel()) {
                     )
                 }
                 composable("profile") {
-                    ProfileScreen(viewModel = viewModel)
+                    ProfileScreen(
+                        viewModel = viewModel,
+                        onOpenQuestion = { id -> navController.navigate("question/$id") }
+                    )
                 }
-                composable("search") {
+                composable(
+                    route = "search",
+                    enterTransition = { slideInHorizontally(initialOffsetX = { it / 3 }) + fadeIn(tween(220)) },
+                    exitTransition = { slideOutHorizontally(targetOffsetX = { it / 3 }) + fadeOut(tween(180)) }
+                ) {
                     SearchScreen(
                         viewModel = viewModel,
                         onBack = { navController.popBackStack() },
@@ -233,7 +267,9 @@ fun OtvetMainApp(viewModel: OtvetViewModel = viewModel()) {
                 }
                 composable(
                     route = "question/{id}",
-                    arguments = listOf(navArgument("id") { type = NavType.LongType })
+                    arguments = listOf(navArgument("id") { type = NavType.LongType }),
+                    enterTransition = { slideInHorizontally(initialOffsetX = { it / 3 }) + fadeIn(tween(240)) },
+                    exitTransition = { slideOutHorizontally(targetOffsetX = { it / 3 }) + fadeOut(tween(180)) }
                 ) { entry ->
                     val id = entry.arguments?.getLong("id") ?: 0L
                     QuestionDetailScreen(

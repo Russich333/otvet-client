@@ -96,7 +96,7 @@ object ContentParser {
             listOf(
                 mapOf(
                     "type" to "paragraph",
-                    "attrs" to mapOf("version" to "0.0.148.1")
+                    "attrs" to mapOf("version" to "0.0.150")
                 )
             )
         } else {
@@ -106,7 +106,7 @@ object ContentParser {
                     "content" to listOf(
                         mapOf("type" to "text", "text" to line)
                     ),
-                    "attrs" to mapOf("version" to "0.0.148.1")
+                    "attrs" to mapOf("version" to "0.0.150")
                 )
             }
         }

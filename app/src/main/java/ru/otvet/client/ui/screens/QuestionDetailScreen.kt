@@ -1,5 +1,10 @@
 package ru.otvet.client.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -75,7 +80,11 @@ fun QuestionDetailScreen(
                     .background(CardDark)
                     .imePadding()
             ) {
-                if (viewModel.replyTargetId != null) {
+                AnimatedVisibility(
+                    visible = viewModel.replyTargetId != null,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -197,6 +206,7 @@ fun QuestionDetailScreen(
                         ReplyTreeNode(
                             reply = reply,
                             depth = 0,
+                            modifier = Modifier.animateItem(),
                             onUpvote = { viewModel.reactToReply(it, 1) },
                             onDownvote = { viewModel.reactToReply(it, 2) },
                             onMarkBest = { viewModel.markBestAnswer(it) },
@@ -216,6 +226,7 @@ fun QuestionDetailScreen(
 private fun ReplyTreeNode(
     reply: ReplyItem,
     depth: Int,
+    modifier: Modifier = Modifier,
     onUpvote: (ReplyItem) -> Unit,
     onDownvote: (ReplyItem) -> Unit,
     onMarkBest: (ReplyItem) -> Unit,
@@ -223,9 +234,11 @@ private fun ReplyTreeNode(
 ) {
     val parsed = remember(reply.content) { ContentParser.parse(reply.content) }
     val indentDp = (depth.coerceAtMost(4) * 16).dp
+    var expanded by remember { mutableStateOf(true) }
+    val children = reply.nestedReplies()
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(start = 10.dp + indentDp, end = 10.dp, top = 4.dp, bottom = 4.dp)
     ) {
@@ -299,7 +312,6 @@ private fun ReplyTreeNode(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Actions row: Upvote / Score / Downvote / Reply / Best answer
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val myReact = reply.myReaction()
                     Icon(
@@ -335,6 +347,16 @@ private fun ReplyTreeNode(
                         modifier = Modifier.clickable { onReplyClick(reply) }
                     )
 
+                    if (children.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = if (expanded) "Свернуть (${children.size})" else "Ветка (${children.size})",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.clickable { expanded = !expanded }
+                        )
+                    }
+
                     Spacer(modifier = Modifier.weight(1f))
 
                     if (!reply.isMarkedBest() && depth == 0) {
@@ -349,16 +371,23 @@ private fun ReplyTreeNode(
             }
         }
 
-        // Recursively render nested tree replies
-        reply.nestedReplies().forEach { child ->
-            ReplyTreeNode(
-                reply = child,
-                depth = depth + 1,
-                onUpvote = onUpvote,
-                onDownvote = onDownvote,
-                onMarkBest = onMarkBest,
-                onReplyClick = onReplyClick
-            )
+        AnimatedVisibility(
+            visible = expanded && children.isNotEmpty(),
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column {
+                children.forEach { child ->
+                    ReplyTreeNode(
+                        reply = child,
+                        depth = depth + 1,
+                        onUpvote = onUpvote,
+                        onDownvote = onDownvote,
+                        onMarkBest = onMarkBest,
+                        onReplyClick = onReplyClick
+                    )
+                }
+            }
         }
     }
 }

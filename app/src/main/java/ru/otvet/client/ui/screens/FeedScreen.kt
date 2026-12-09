@@ -1,5 +1,6 @@
 package ru.otvet.client.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,6 +30,11 @@ fun FeedScreen(
 ) {
     var modeMenuExpanded by remember { mutableStateOf(false) }
     var rankMenuExpanded by remember { mutableStateOf(false) }
+    var refreshSpinCount by remember { mutableIntStateOf(0) }
+    val refreshAngle by animateFloatAsState(
+        targetValue = refreshSpinCount * 360f,
+        label = "refreshSpin"
+    )
 
     val ranks = listOf(
         0 to "Все ранги",
@@ -41,14 +48,12 @@ fun FeedScreen(
             .fillMaxSize()
             .background(BgDark)
     ) {
-        // Filter bar like original site (Новое v | Все ранги v | Compact button)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Mode selector
             Box {
                 Row(
                     modifier = Modifier
@@ -91,7 +96,6 @@ fun FeedScreen(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Rank selector
             Box {
                 val currentRankName = ranks.firstOrNull { it.first == viewModel.selectedRank }?.second ?: "Все ранги"
                 Row(
@@ -135,9 +139,11 @@ fun FeedScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Refresh button
             IconButton(
-                onClick = { viewModel.loadFeed(reset = true) },
+                onClick = {
+                    refreshSpinCount++
+                    viewModel.loadFeed(reset = true)
+                },
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(10.dp))
@@ -147,13 +153,14 @@ fun FeedScreen(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "Обновить",
                     tint = TextSecondary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(refreshAngle)
                 )
             }
 
             Spacer(modifier = Modifier.width(6.dp))
 
-            // Compact mode toggle
             IconButton(
                 onClick = { viewModel.toggleCompactMode() },
                 modifier = Modifier
@@ -198,6 +205,7 @@ fun FeedScreen(
                     QuestionCard(
                         topic = topic,
                         isCompact = viewModel.isCompactMode,
+                        modifier = Modifier.animateItem(),
                         onClick = { onOpenQuestion(topic.id) },
                         onUpvote = { viewModel.reactToTopic(topic, 1) },
                         onDownvote = { viewModel.reactToTopic(topic, 2) },

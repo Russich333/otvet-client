@@ -2,10 +2,12 @@ package ru.otvet.client.data.network
 
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -60,18 +62,15 @@ interface OtvetApiService {
 
     @POST("api/topic/answers")
     suspend fun postAnswer(
+        @Header("mt-item-source") itemSource: String = "post",
+        @Header("mt-item-source-id") itemSourceId: String,
         @Body body: PostAnswerRequest
-    ): SingleAnswerResponse
+    ): Response<SingleAnswerResponse>
 
     @POST("api/topic/question")
     suspend fun createQuestion(
         @Body body: CreateQuestionRequest
-    ): QuestionResponse
-
-    @POST("api/topic/tools/predict")
-    suspend fun predictSpaceAndTags(
-        @Body body: PredictRequest
-    ): PredictResponse
+    ): Response<QuestionResponse>
 
     @GET("api/topic/spaces")
     suspend fun getSpaces(): SpacesResponse
@@ -104,10 +103,50 @@ interface OtvetApiService {
     @GET("api/notificator/notifications/unread")
     suspend fun getUnreadNotifications(): UnreadResponse
 
+    @GET("api/auth/users/{username}")
+    suspend fun getUserProfile(
+        @Path("username") username: String
+    ): UserProfile
+
     @GET("api/karma/score/{userId}")
     suspend fun getKarma(
         @Path("userId") userId: Long
     ): KarmaResponse
+
+    @GET("api/topic/profile/{userId}/content/count")
+    suspend fun getProfileContentCount(
+        @Path("userId") userId: Long
+    ): ProfileCountResponse
+
+    @GET("api/topic/subscriptions/{userId}/count")
+    suspend fun getSubscriptionsCount(
+        @Path("userId") userId: Long
+    ): SubscriptionCountResponse
+
+    @GET("api/topic/profile/{userId}/topics")
+    suspend fun getUserTopics(
+        @Path("userId") userId: Long,
+        @Query("userID") userIdQuery: Long = userId,
+        @Query("dir") dir: Int = 0,
+        @Query("pos") pos: Long = 0,
+        @Query("limit") limit: Int = 20
+    ): FeedResponse
+
+    @GET("api/topic/profile/{userId}/replies")
+    suspend fun getUserReplies(
+        @Path("userId") userId: Long,
+        @Query("userID") userIdQuery: Long = userId,
+        @Query("dir") dir: Int = 0,
+        @Query("pos") pos: Long = 0,
+        @Query("limit") limit: Int = 20
+    ): ProfileRepliesResponse
+
+    @GET("api/topic/bookmarks")
+    suspend fun getBookmarks(
+        @Query("dir") dir: Int = 0,
+        @Query("pos") pos: Long = 0,
+        @Query("limit") limit: Int = 20
+    ): BookmarksResponse
 }
 
 object ApiClient {
@@ -116,10 +155,11 @@ object ApiClient {
     private val headerInterceptor = Interceptor { chain ->
         val cookie = SessionManager.getCookie()
         val reqBuilder = chain.request().newBuilder()
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
             .header("Referer", "https://otvet.mail.ru/")
             .header("Origin", "https://otvet.mail.ru")
             .header("Accept", "application/json, text/plain, */*")
+            .header("mt-lvid", SessionManager.getLvid())
 
         if (cookie.isNotBlank()) {
             reqBuilder.header("Cookie", cookie)

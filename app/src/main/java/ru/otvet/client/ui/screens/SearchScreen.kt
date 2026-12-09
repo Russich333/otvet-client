@@ -90,6 +90,7 @@ fun SearchScreen(
                     QuestionCard(
                         topic = topic,
                         isCompact = viewModel.isCompactMode,
+                        modifier = Modifier.animateItem(),
                         onClick = { onOpenQuestion(topic.id) },
                         onUpvote = { viewModel.reactToTopic(topic, 1) },
                         onDownvote = { viewModel.reactToTopic(topic, 2) },

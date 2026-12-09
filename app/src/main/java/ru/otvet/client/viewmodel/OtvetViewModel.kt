@@ -20,17 +20,15 @@ enum class FeedMode(val title: String) {
 
 class OtvetViewModel : ViewModel() {
 
-    // Feed state
     val feedItems = mutableStateListOf<TopicItem>()
     var isLoadingFeed by mutableStateOf(false)
     var isLoadingMore by mutableStateOf(false)
     var feedError by mutableStateOf<String?>(null)
     var feedMode by mutableStateOf(FeedMode.NEW)
-    var selectedRank by mutableIntStateOf(0) // 0 = Все ранги
+    var selectedRank by mutableIntStateOf(0)
     var isCompactMode by mutableStateOf(SessionManager.isCompactMode())
     var unreadCount by mutableIntStateOf(0)
 
-    // Question detail state
     var currentQuestion by mutableStateOf<TopicItem?>(null)
     val currentAnswers = mutableStateListOf<ReplyItem>()
     var isLoadingQuestion by mutableStateOf(false)
@@ -39,39 +37,125 @@ class OtvetViewModel : ViewModel() {
     var replyTargetAuthor by mutableStateOf<String?>(null)
     var actionMessage by mutableStateOf<String?>(null)
 
-    // Search state
     val searchResults = mutableStateListOf<TopicItem>()
     var isSearching by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
 
-    // Create question state
     val spaces = mutableStateListOf<SpaceItem>()
     var isPublishing by mutableStateOf(false)
 
-    // Profile & Auth state
     var isLoggedIn by mutableStateOf(SessionManager.isLoggedIn())
+    var userProfile by mutableStateOf<UserProfile?>(null)
     var karma by mutableStateOf<KarmaResult?>(null)
+    var profileCounts by mutableStateOf<ProfileCountResult?>(null)
+    var subscriptionsCount by mutableIntStateOf(0)
+
+    val myTopics = mutableStateListOf<TopicItem>()
+    val myReplies = mutableStateListOf<UserProfileReply>()
+    val myBookmarks = mutableStateListOf<TopicItem>()
+    var isLoadingProfileContent by mutableStateOf(false)
 
     init {
         loadFeed(reset = true)
         loadSpaces()
-        refreshMeta()
+        refreshProfile()
     }
 
-    fun refreshMeta() {
+    fun onWebAuthCompleted(detectedUserId: Long, detectedUsername: String, detectedAvatar: String, detectedNick: String) {
+        SessionManager.syncCookiesFromWebView()
+        SessionManager.saveUserInfo(
+            userId = detectedUserId,
+            username = detectedUsername,
+            nick = detectedNick,
+            avatarUrl = detectedAvatar
+        )
+        isLoggedIn = true
+        refreshProfile()
+        loadFeed(reset = true)
+    }
+
+    fun refreshProfile() {
+        SessionManager.syncCookiesFromWebView()
         isLoggedIn = SessionManager.isLoggedIn()
+
+        val cachedId = SessionManager.getUserId()
+        val cachedUsername = SessionManager.getUsername()
+        if (cachedId > 0 || cachedUsername.isNotBlank()) {
+            if (userProfile == null) {
+                userProfile = UserProfile(
+                    id = cachedId,
+                    username = cachedUsername,
+                    nick = SessionManager.getNick().ifBlank { null },
+                    avatar = SessionManager.getAvatarUrl().ifBlank { null },
+                    level = SessionManager.getLevel()
+                )
+            }
+        }
+
         viewModelScope.launch {
             try {
                 unreadCount = ApiClient.api.getUnreadNotifications().result ?: 0
             } catch (_: Exception) {
             }
-            val uid = SessionManager.getUserId()
+
+            val uname = SessionManager.getUsername()
+            if (uname.isNotBlank()) {
+                try {
+                    val prof = ApiClient.api.getUserProfile(uname)
+                    userProfile = prof
+                    SessionManager.saveUserInfo(
+                        userId = prof.id,
+                        username = prof.username,
+                        nick = prof.nick,
+                        avatarUrl = prof.resolvedAvatarUrl(),
+                        level = prof.level
+                    )
+                } catch (_: Exception) {
+                }
+            }
+
+            val uid = userProfile?.id?.takeIf { it > 0 } ?: SessionManager.getUserId()
             if (uid > 0) {
                 try {
                     karma = ApiClient.api.getKarma(uid).result
                 } catch (_: Exception) {
                 }
+                try {
+                    profileCounts = ApiClient.api.getProfileContentCount(uid).result
+                } catch (_: Exception) {
+                }
+                try {
+                    subscriptionsCount = ApiClient.api.getSubscriptionsCount(uid).total
+                } catch (_: Exception) {
+                }
+                loadProfileTabs(uid)
             }
+        }
+    }
+
+    fun loadProfileTabs(userId: Long = userProfile?.id ?: SessionManager.getUserId()) {
+        if (userId <= 0) return
+        isLoadingProfileContent = true
+        viewModelScope.launch {
+            try {
+                val topicsResp = ApiClient.api.getUserTopics(userId)
+                myTopics.clear()
+                myTopics.addAll(topicsResp.result?.feed.orEmpty())
+            } catch (_: Exception) {
+            }
+            try {
+                val repliesResp = ApiClient.api.getUserReplies(userId)
+                myReplies.clear()
+                myReplies.addAll(repliesResp.result?.replies.orEmpty())
+            } catch (_: Exception) {
+            }
+            try {
+                val bmResp = ApiClient.api.getBookmarks()
+                myBookmarks.clear()
+                myBookmarks.addAll(bmResp.result?.bookmarks.orEmpty().mapNotNull { it.entity })
+            } catch (_: Exception) {
+            }
+            isLoadingProfileContent = false
         }
     }
 
@@ -174,7 +258,7 @@ class OtvetViewModel : ViewModel() {
                     reactionCounter = resp.result?.reactionCounter ?: topic.reactionCounter
                 )
                 replaceTopicInLists(updated)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 actionMessage = if (!isLoggedIn) "Войдите через VK ID, чтобы оценивать" else "Ошибка оценки"
             }
         }
@@ -188,6 +272,7 @@ class OtvetViewModel : ViewModel() {
                 val updated = topic.copy(isBookmarked = newValue, bookmarked = newValue)
                 replaceTopicInLists(updated)
                 actionMessage = if (newValue) "Добавлено в закладки" else "Убрано из закладок"
+                loadProfileTabs()
             } catch (_: Exception) {
                 actionMessage = if (!isLoggedIn) "Войдите через VK ID для закладок" else "Ошибка закладки"
             }
@@ -234,21 +319,39 @@ class OtvetViewModel : ViewModel() {
         if (text.isBlank()) return
         viewModelScope.launch {
             try {
+                SessionManager.syncCookiesFromWebView()
                 val req = PostAnswerRequest(
                     content = ContentParser.buildTipTapDoc(text),
                     topicId = qId,
                     parentId = replyTargetId
                 )
-                val resp = ApiClient.api.postAnswer(req)
-                val authorId = resp.result?.author?.id ?: 0L
-                if (authorId > 0) SessionManager.saveUserId(authorId)
-                replyTargetId = null
-                replyTargetAuthor = null
-                onSuccess()
-                openQuestion(qId)
-                actionMessage = "Ответ опубликован"
-            } catch (_: Exception) {
-                actionMessage = if (!isLoggedIn) "Войдите через VK ID, чтобы отвечать" else "Ошибка отправки ответа"
+                val response = ApiClient.api.postAnswer(
+                    itemSourceId = qId.toString(),
+                    body = req
+                )
+                if (response.isSuccessful) {
+                    val createdReply = response.body()?.result
+                    createdReply?.author?.let { auth ->
+                        SessionManager.saveUserInfo(
+                            userId = auth.id,
+                            username = auth.username,
+                            nick = auth.nick,
+                            avatarUrl = auth.resolvedAvatarUrl(),
+                            level = auth.level
+                        )
+                    }
+                    replyTargetId = null
+                    replyTargetAuthor = null
+                    onSuccess()
+                    openQuestion(qId)
+                    refreshProfile()
+                    actionMessage = "Ответ опубликован"
+                } else {
+                    val errBody = response.errorBody()?.string()?.take(160).orEmpty()
+                    actionMessage = "Ошибка (${response.code()}): ${errBody.ifBlank { "перезайдите в VK ID" }}"
+                }
+            } catch (e: Exception) {
+                actionMessage = "Ошибка сети: ${e.localizedMessage ?: "проверьте интернет"}"
             }
         }
     }
@@ -295,6 +398,7 @@ class OtvetViewModel : ViewModel() {
         isPublishing = true
         viewModelScope.launch {
             try {
+                SessionManager.syncCookiesFromWebView()
                 val tagList = tagsRaw.split(",", " ", "#")
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
@@ -305,22 +409,35 @@ class OtvetViewModel : ViewModel() {
                     content = ContentParser.buildTipTapDoc(body),
                     tags = tagList,
                     title = title.trim(),
-                    authorId = SessionManager.getUserId(),
+                    authorId = userProfile?.id ?: SessionManager.getUserId(),
                     spaces = listOf(CreateQuestionSpace(id = spaceId, isPrime = true)),
                     groupId = spaceId
                 )
-                val resp = ApiClient.api.createQuestion(req)
-                val created = resp.result
-                if (created != null && created.id > 0) {
-                    created.author?.id?.let { if (it > 0) SessionManager.saveUserId(it) }
-                    actionMessage = "Вопрос опубликован!"
-                    loadFeed(reset = true)
-                    onPublished(created.id)
+                val response = ApiClient.api.createQuestion(req)
+                if (response.isSuccessful) {
+                    val created = response.body()?.result
+                    if (created != null && created.id > 0) {
+                        created.author?.let { auth ->
+                            SessionManager.saveUserInfo(
+                                userId = auth.id,
+                                username = auth.username,
+                                nick = auth.nick,
+                                avatarUrl = auth.resolvedAvatarUrl()
+                            )
+                        }
+                        actionMessage = "Вопрос опубликован!"
+                        loadFeed(reset = true)
+                        refreshProfile()
+                        onPublished(created.id)
+                    } else {
+                        actionMessage = "Сервер не вернул ID вопроса"
+                    }
                 } else {
-                    actionMessage = "Не удалось создать вопрос (проверьте авторизацию)"
+                    val errBody = response.errorBody()?.string()?.take(160).orEmpty()
+                    actionMessage = "Ошибка (${response.code()}): ${errBody.ifBlank { "перезайдите в VK ID" }}"
                 }
-            } catch (_: Exception) {
-                actionMessage = if (!isLoggedIn) "Войдите через VK ID, чтобы задать вопрос" else "Ошибка публикации вопроса"
+            } catch (e: Exception) {
+                actionMessage = "Ошибка публикации: ${e.localizedMessage}"
             } finally {
                 isPublishing = false
             }
