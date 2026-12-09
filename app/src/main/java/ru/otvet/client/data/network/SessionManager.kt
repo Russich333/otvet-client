@@ -9,6 +9,7 @@ object SessionManager {
     private const val PREFS_NAME = "otvet_session_prefs"
     private const val KEY_COOKIE = "cookie_header"
     private const val KEY_AUTH = "auth_header"
+    private const val KEY_CSRF = "csrf_header"
     private const val KEY_UA = "user_agent_header"
     private const val KEY_USER_ID = "user_id"
     private const val KEY_USERNAME = "username"
@@ -37,10 +38,11 @@ object SessionManager {
 
     fun getAuthorization(): String = prefs.getString(KEY_AUTH, "") ?: ""
 
+    fun getCsrfToken(): String = prefs.getString(KEY_CSRF, "") ?: ""
+
     fun getUserAgent(): String =
         prefs.getString(KEY_UA, DEFAULT_UA)?.takeIf { it.isNotBlank() } ?: DEFAULT_UA
 
-    // Отключено: старые куки из WebView больше не перезаписывают ручную сессию
     fun syncCookiesFromWebView(): String {
         return getCookie()
     }
@@ -55,6 +57,7 @@ object SessionManager {
         val trimmed = rawInput.trim()
         var extractedCookie = ""
         var extractedAuth = ""
+        var extractedCsrf = ""
         var extractedLvid = ""
         var extractedUa = ""
 
@@ -98,22 +101,46 @@ object SessionManager {
                     when (name) {
                         "cookie" -> if (value.isNotBlank()) extractedCookie = value
                         "authorization" -> if (value.isNotBlank()) extractedAuth = value
+                        "x-csrf-token", "csrf-token", "x-xsrf-token" -> if (value.isNotBlank()) extractedCsrf = value
                         "mt-lvid" -> if (value.isNotBlank()) extractedLvid = value
                         "user-agent" -> if (value.isNotBlank()) extractedUa = value
                     }
                 }
             }
         } else {
-            var cleaned = trimmed
-                .replace("\r", " ")
-                .replace("\n", " ")
-                .trim()
-            if (cleaned.startsWith("cookie:", ignoreCase = true)) {
-                cleaned = cleaned.substring(7).trim()
-            } else if (cleaned.startsWith("cookie", ignoreCase = true) && cleaned.length > 6 && cleaned[6].isWhitespace()) {
-                cleaned = cleaned.substring(6).trim()
+            // Support pasting raw headers block or single Cookie line
+            val lines = trimmed.lines()
+            val foundHeaderLines = lines.any {
+                val low = it.trim().lowercase()
+                low.startsWith("cookie:") || low.startsWith("authorization:") || low.startsWith("user-agent:")
             }
-            extractedCookie = cleaned
+            if (foundHeaderLines) {
+                for (line in lines) {
+                    val colon = line.indexOf(':')
+                    if (colon > 0) {
+                        val name = line.substring(0, colon).trim().lowercase()
+                        val value = line.substring(colon + 1).trim()
+                        when (name) {
+                            "cookie" -> if (value.isNotBlank()) extractedCookie = value
+                            "authorization" -> if (value.isNotBlank()) extractedAuth = value
+                            "x-csrf-token", "csrf-token", "x-xsrf-token" -> if (value.isNotBlank()) extractedCsrf = value
+                            "mt-lvid" -> if (value.isNotBlank()) extractedLvid = value
+                            "user-agent" -> if (value.isNotBlank()) extractedUa = value
+                        }
+                    }
+                }
+            } else {
+                var cleaned = trimmed
+                    .replace("\r", " ")
+                    .replace("\n", " ")
+                    .trim()
+                if (cleaned.startsWith("cookie:", ignoreCase = true)) {
+                    cleaned = cleaned.substring(7).trim()
+                } else if (cleaned.startsWith("cookie", ignoreCase = true) && cleaned.length > 6 && cleaned[6].isWhitespace()) {
+                    cleaned = cleaned.substring(6).trim()
+                }
+                extractedCookie = cleaned
+            }
         }
 
         val cookiePairs = extractedCookie.split(";")
@@ -131,6 +158,7 @@ object SessionManager {
         val ed = prefs.edit()
             .putString(KEY_COOKIE, finalCookie)
             .putString(KEY_AUTH, extractedAuth)
+            .putString(KEY_CSRF, extractedCsrf)
         if (extractedLvid.isNotBlank()) ed.putString(KEY_LVID, extractedLvid)
         if (extractedUa.isNotBlank()) ed.putString(KEY_UA, extractedUa)
         ed.apply()
@@ -144,10 +172,19 @@ object SessionManager {
         return prefs.getString(KEY_COOKIE, "") ?: ""
     }
 
+    fun hasValidAuthTokens(): Boolean {
+        val cookie = getCookie()
+        val auth = getAuthorization()
+        return auth.isNotBlank() ||
+            cookie.contains("Mpop=") ||
+            cookie.contains("sdc=") ||
+            cookie.contains("t=") ||
+            cookie.contains("mc=")
+    }
+
     fun isLoggedIn(): Boolean {
         if (getUserId() > 0 || getUsername().isNotBlank()) return true
-        val cookie = getCookie()
-        return cookie.contains("Mpop=") || cookie.contains("sdc=") || cookie.contains("t=")
+        return hasValidAuthTokens()
     }
 
     fun saveUserInfo(
@@ -182,6 +219,7 @@ object SessionManager {
         prefs.edit()
             .remove(KEY_COOKIE)
             .remove(KEY_AUTH)
+            .remove(KEY_CSRF)
             .remove(KEY_UA)
             .remove(KEY_USER_ID)
             .remove(KEY_USERNAME)

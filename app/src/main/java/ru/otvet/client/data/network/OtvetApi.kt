@@ -145,11 +145,14 @@ interface OtvetApiService {
     @GET("api/notificator/notifications")
     suspend fun getNotifications(
         @Query("limit") limit: Int = 30,
-        @Query("before") before: Long = 999999999L
+        @Query("before") before: Long? = null
     ): Response<JsonElement>
 
     @POST("api/notificator/notifications/read")
     suspend fun markNotificationsRead(): Response<JsonElement>
+
+    @GET("api/auth/me")
+    suspend fun getAuthMe(): Response<JsonElement>
 
     @GET("api/auth/users/{username}")
     suspend fun getUserProfile(
@@ -220,15 +223,24 @@ object ApiClient {
     private val headerInterceptor = Interceptor { chain ->
         val cookie = SessionManager.getCookie()
         val auth = SessionManager.getAuthorization()
+        val csrf = SessionManager.getCsrfToken()
         val reqBuilder = chain.request().newBuilder()
             .header("User-Agent", SessionManager.getUserAgent())
             .header("Referer", "https://otvet.mail.ru/")
             .header("Origin", "https://otvet.mail.ru")
-            .header("Accept", "*/*")
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Sec-Fetch-Site", "same-origin")
+            .header("Sec-Fetch-Mode", "cors")
+            .header("Sec-Fetch-Dest", "empty")
             .header("mt-lvid", SessionManager.getLvid())
 
         if (auth.isNotBlank()) {
             reqBuilder.header("Authorization", auth)
+        }
+        if (csrf.isNotBlank()) {
+            reqBuilder.header("X-CSRF-Token", csrf)
         }
         if (cookie.isNotBlank()) {
             reqBuilder.header("Cookie", cookie)

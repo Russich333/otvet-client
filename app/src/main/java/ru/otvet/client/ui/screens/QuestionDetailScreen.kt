@@ -19,7 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.SubdirectoryArrowRight
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -30,12 +32,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -64,6 +71,7 @@ fun QuestionDetailScreen(
     var showFormattingBar by remember { mutableStateOf(false) }
     var showVideoDialog by remember { mutableStateOf(false) }
     var videoUrlDraft by remember { mutableStateOf("") }
+    val threadFocusRequester = remember { FocusRequester() }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -75,6 +83,15 @@ fun QuestionDetailScreen(
 
     LaunchedEffect(topicId) {
         viewModel.openQuestion(topicId)
+    }
+
+    LaunchedEffect(viewModel.replyTargetId) {
+        if (viewModel.replyTargetId != null) {
+            try {
+                threadFocusRequester.requestFocus()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun applyWrapFormat(current: TextFieldValue, prefix: String, suffix: String): TextFieldValue {
@@ -181,74 +198,103 @@ fun QuestionDetailScreen(
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
-                Column(
+                Surface(
+                    color = CardDark,
+                    shadowElevation = 12.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(CardDark)
+                        .navigationBarsPadding()
                         .imePadding()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(SurfaceElevated)
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Ответ пользователю ",
-                            color = TextSecondary,
-                            fontSize = 12.sp
-                        )
-                        viewModel.replyTargetMention?.let { mention ->
-                            MentionInlineBadge(mention = mention, onClick = {})
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Отмена",
-                            tint = TextSecondary,
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = AccentBlue.copy(alpha = 0.55f), thickness = 1.dp)
+                        Row(
                             modifier = Modifier
-                                .size(18.dp)
-                                .clickable { viewModel.clearReplyTarget() }
-                        )
-                    }
-                    HorizontalDivider(color = CardBorder)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = threadReplyField,
-                            onValueChange = { threadReplyField = it },
-                            placeholder = { Text("Написать ответ в ветку...", color = TextSecondary, fontSize = 14.sp) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            maxLines = 4,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AccentBlue,
-                                unfocusedBorderColor = CardBorder,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary,
-                                focusedContainerColor = BgDark,
-                                unfocusedContainerColor = BgDark
-                            )
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        IconButton(
-                            onClick = {
-                                viewModel.sendAnswer(threadReplyField.text, isThreadComposer = true) {
-                                    threadReplyField = TextFieldValue("")
-                                }
-                            },
-                            enabled = threadReplyField.text.isNotBlank()
+                                .fillMaxWidth()
+                                .background(Color(0xFF172230))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = "Отправить",
-                                tint = if (threadReplyField.text.isNotBlank()) AccentBlueBright else TextSecondary
+                                imageVector = Icons.AutoMirrored.Rounded.Reply,
+                                contentDescription = null,
+                                tint = AccentBlueBright,
+                                modifier = Modifier.size(16.dp)
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Ответ для ",
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
+                            viewModel.replyTargetMention?.let { mention ->
+                                MentionInlineBadge(mention = mention, onClick = {})
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            IconButton(
+                                onClick = { viewModel.clearReplyTarget() },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Отмена",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = threadReplyField,
+                                onValueChange = { threadReplyField = it },
+                                placeholder = {
+                                    Text(
+                                        text = "Написать ответ в ветку...",
+                                        color = TextSecondary,
+                                        fontSize = 14.sp
+                                    )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(threadFocusRequester),
+                                shape = RoundedCornerShape(14.dp),
+                                maxLines = 4,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = AccentBlue,
+                                    unfocusedBorderColor = CardBorder,
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary,
+                                    focusedContainerColor = BgDark,
+                                    unfocusedContainerColor = BgDark
+                                )
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = if (threadReplyField.text.isNotBlank()) AccentBlue else SurfaceElevated,
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .clickable(enabled = threadReplyField.text.isNotBlank()) {
+                                        viewModel.sendAnswer(threadReplyField.text, isThreadComposer = true) {
+                                            threadReplyField = TextFieldValue("")
+                                        }
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = "Отправить",
+                                        tint = if (threadReplyField.text.isNotBlank()) Color.White else TextSecondary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -290,7 +336,7 @@ fun QuestionDetailScreen(
                     }
                 }
 
-                // Inline composer with working Image, Video, Aa buttons
+                // Inline composer
                 item(key = "inline_composer") {
                     val canSendMain = inlineAnswerField.text.isNotBlank() ||
                         viewModel.pendingImages.isNotEmpty() ||
@@ -362,7 +408,6 @@ fun QuestionDetailScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // 1. Image picker button
                                 IconButton(
                                     onClick = {
                                         photoPicker.launch(
@@ -381,7 +426,6 @@ fun QuestionDetailScreen(
 
                                 Spacer(modifier = Modifier.width(6.dp))
 
-                                // 2. Video embed link button
                                 IconButton(
                                     onClick = {
                                         videoUrlDraft = viewModel.pendingVideoUrl
@@ -399,7 +443,6 @@ fun QuestionDetailScreen(
 
                                 Spacer(modifier = Modifier.width(6.dp))
 
-                                // 3. Text formatting toggle button (Aa)
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = if (showFormattingBar) AccentBlue.copy(alpha = 0.22f) else Color.Transparent,
@@ -520,16 +563,15 @@ fun QuestionDetailScreen(
                     }
                 } else {
                     items(viewModel.currentAnswers, key = { it.id }) { reply ->
-                        ReplyTreeNode(
-                            reply = reply,
-                            depth = 0,
+                        ReplyThreadRoot(
+                            rootReply = reply,
                             topicId = topicId,
                             viewModel = viewModel,
                             modifier = Modifier.animateItem(),
                             onUpvote = { viewModel.reactToReply(it, 1) },
                             onDownvote = { viewModel.reactToReply(it, 2) },
                             onMarkBest = { viewModel.markBestAnswer(it) },
-                            onReplyClick = { target -> viewModel.setReplyTarget(target) },
+                            onReplyClick = { target -> viewModel.setReplyTarget(target, rootThreadId = reply.id) },
                             onAuthorClick = { a -> onOpenUserProfile(a.effectiveUsername()) },
                             onMentionClick = { m -> onOpenUserProfile(m.label()) }
                         )
@@ -541,9 +583,8 @@ fun QuestionDetailScreen(
 }
 
 @Composable
-private fun ReplyTreeNode(
-    reply: ReplyItem,
-    depth: Int,
+private fun ReplyThreadRoot(
+    rootReply: ReplyItem,
     topicId: Long,
     viewModel: OtvetViewModel,
     modifier: Modifier = Modifier,
@@ -554,397 +595,560 @@ private fun ReplyTreeNode(
     onAuthorClick: (AuthorItem) -> Unit,
     onMentionClick: (MentionInfo) -> Unit
 ) {
+    var branchExpanded by remember(rootReply.id) { mutableStateOf(true) }
+    val inlineChildren = rootReply.nestedReplies()
+    val apiChildren = viewModel.loadedChildReplies[rootReply.id]
+    val children = apiChildren ?: inlineChildren
+    val isBranchLoading = viewModel.loadingBranchIds[rootReply.id] == true
+    val totalChildCount = maxOf(children.size, rootReply.replyToReplyCount)
+
+    // Build lookup map of replies in this thread so child replies can show "в ответ @ник"
+    val threadAuthorsById = remember(rootReply, children) {
+        buildMap {
+            put(rootReply.id, rootReply.author)
+            children.forEach { c -> put(c.id, c.author) }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        // Root answer card
+        SingleReplyCard(
+            reply = rootReply,
+            isChild = false,
+            replyingToAuthor = null,
+            isSelectedTarget = viewModel.replyTargetId == rootReply.id,
+            topicId = topicId,
+            viewModel = viewModel,
+            totalChildCount = totalChildCount,
+            loadedChildCount = children.size,
+            branchExpanded = branchExpanded,
+            isBranchLoading = isBranchLoading,
+            onToggleBranch = {
+                if (children.isEmpty()) {
+                    branchExpanded = true
+                    viewModel.loadChildReplies(topicId, rootReply.id)
+                } else {
+                    branchExpanded = !branchExpanded
+                }
+            },
+            onUpvote = { onUpvote(rootReply) },
+            onDownvote = { onDownvote(rootReply) },
+            onMarkBest = { onMarkBest(rootReply) },
+            onReplyClick = { onReplyClick(rootReply) },
+            onAuthorClick = onAuthorClick,
+            onMentionClick = onMentionClick
+        )
+
+        // Nested branch container with vertical thread rail
+        AnimatedVisibility(
+            visible = branchExpanded && children.isNotEmpty(),
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            val railColor = AccentBlue.copy(alpha = 0.35f)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, top = 4.dp)
+                    .drawBehind {
+                        drawLine(
+                            color = railColor,
+                            start = Offset(2.dp.toPx(), 0f),
+                            end = Offset(2.dp.toPx(), size.height - 8.dp.toPx()),
+                            strokeWidth = 2.dp.toPx()
+                        )
+                    }
+                    .padding(start = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                children.forEach { child ->
+                    val parentAuthor = (child.replyTo ?: child.replyToId ?: child.parentId)
+                        ?.takeIf { it != rootReply.id }
+                        ?.let { threadAuthorsById[it] }
+                    val childSubCount = child.replyToReplyCount
+                    val childLoadedSub = viewModel.loadedChildReplies[child.id].orEmpty()
+                    val isChildLoading = viewModel.loadingBranchIds[child.id] == true
+
+                    SingleReplyCard(
+                        reply = child,
+                        isChild = true,
+                        replyingToAuthor = parentAuthor,
+                        isSelectedTarget = viewModel.replyTargetId == child.id,
+                        topicId = topicId,
+                        viewModel = viewModel,
+                        totalChildCount = maxOf(childSubCount, childLoadedSub.size),
+                        loadedChildCount = childLoadedSub.size,
+                        branchExpanded = childLoadedSub.isNotEmpty(),
+                        isBranchLoading = isChildLoading,
+                        onToggleBranch = {
+                            if (childLoadedSub.isEmpty()) {
+                                viewModel.loadChildReplies(topicId, child.id)
+                            } else {
+                                viewModel.loadedChildReplies.remove(child.id)
+                            }
+                        },
+                        onUpvote = { onUpvote(child) },
+                        onDownvote = { onDownvote(child) },
+                        onMarkBest = {},
+                        onReplyClick = { onReplyClick(child) },
+                        onAuthorClick = onAuthorClick,
+                        onMentionClick = onMentionClick
+                    )
+
+                    // Sub-replies loaded for this child (flattened at level 1 so screen width stays readable!)
+                    childLoadedSub.forEach { subChild ->
+                        SingleReplyCard(
+                            reply = subChild,
+                            isChild = true,
+                            replyingToAuthor = child.author,
+                            isSelectedTarget = viewModel.replyTargetId == subChild.id,
+                            topicId = topicId,
+                            viewModel = viewModel,
+                            totalChildCount = 0,
+                            loadedChildCount = 0,
+                            branchExpanded = false,
+                            isBranchLoading = false,
+                            onToggleBranch = {},
+                            onUpvote = { onUpvote(subChild) },
+                            onDownvote = { onDownvote(subChild) },
+                            onMarkBest = {},
+                            onReplyClick = { onReplyClick(subChild) },
+                            onAuthorClick = onAuthorClick,
+                            onMentionClick = onMentionClick
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SingleReplyCard(
+    reply: ReplyItem,
+    isChild: Boolean,
+    replyingToAuthor: AuthorItem?,
+    isSelectedTarget: Boolean,
+    topicId: Long,
+    viewModel: OtvetViewModel,
+    totalChildCount: Int,
+    loadedChildCount: Int,
+    branchExpanded: Boolean,
+    isBranchLoading: Boolean,
+    onToggleBranch: () -> Unit,
+    onUpvote: () -> Unit,
+    onDownvote: () -> Unit,
+    onMarkBest: () -> Unit,
+    onReplyClick: () -> Unit,
+    onAuthorClick: (AuthorItem) -> Unit,
+    onMentionClick: (MentionInfo) -> Unit
+) {
     val context = LocalContext.current
     val parsed = remember(reply.content) { ContentParser.parse(reply.content) }
-    val indentDp = (depth.coerceAtMost(4) * 14).dp
-    var expanded by remember(reply.id) { mutableStateOf(true) }
     var menuExpanded by remember { mutableStateOf(false) }
 
     val isAuthorBlocked = viewModel.isAuthorBlocked(reply.author)
     var revealedBlocked by remember(reply.id, isAuthorBlocked) { mutableStateOf(false) }
 
-    val inlineChildren = reply.nestedReplies()
-    val apiChildren = viewModel.loadedChildReplies[reply.id]
-    val children = apiChildren ?: inlineChildren
-    val isBranchLoading = viewModel.loadingBranchIds[reply.id] == true
-    val totalChildCount = maxOf(children.size, reply.replyToReplyCount)
-
     val canOpenAuthor = reply.author != null &&
         reply.author.effectiveUsername().isNotBlank() &&
         reply.author.effectiveUsername() != "anonymous"
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 10.dp + indentDp, end = 10.dp, top = 4.dp, bottom = 4.dp)
-    ) {
-        if (isAuthorBlocked && !revealedBlocked) {
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF171C22)),
-                border = BorderStroke(0.75.dp, CardBorder)
+    if (isAuthorBlocked && !revealedBlocked) {
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF171C22)),
+            border = BorderStroke(0.75.dp, CardBorder)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Icon(
+                    imageVector = Icons.Rounded.VisibilityOff,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Ответ скрыт (автор в ЧС)",
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = reply.author?.displayName() ?: "Заблокированный пользователь",
+                        color = TextSecondary.copy(alpha = 0.7f),
+                        fontSize = 11.sp
+                    )
+                }
+                OutlinedButton(
+                    onClick = { revealedBlocked = true },
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    border = BorderStroke(1.dp, CardBorder)
+                ) {
+                    Text("Показать", color = AccentBlueBright, fontSize = 12.sp)
+                }
+            }
+        }
+        return
+    }
+
+    val containerColor = when {
+        isSelectedTarget -> Color(0xFF1B293B)
+        reply.isMarkedBest() -> Color(0xFF262319)
+        isChild -> Color(0xFF181D24)
+        else -> CardDark
+    }
+    val borderColor = when {
+        isSelectedTarget -> AccentBlue
+        reply.isMarkedBest() -> BestAnswerGold.copy(alpha = 0.55f)
+        else -> CardBorder
+    }
+
+    Card(
+        shape = RoundedCornerShape(if (isChild) 14.dp else 16.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(if (isSelectedTarget) 1.2.dp else 0.75.dp, borderColor)
+    ) {
+        Column(modifier = Modifier.padding(if (isChild) 12.dp else 14.dp)) {
+            if (isAuthorBlocked) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(DownvoteRed.copy(alpha = 0.12f))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VisibilityOff,
-                        contentDescription = null,
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
+                    Text(
+                        text = "Пользователь в ЧС",
+                        color = DownvoteRed,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Ответ скрыт (автор в ЧС)",
-                            color = TextSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = reply.author?.displayName() ?: "Заблокированный пользователь",
-                            color = TextSecondary.copy(alpha = 0.7f),
-                            fontSize = 11.sp
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { revealedBlocked = true },
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        border = BorderStroke(1.dp, CardBorder)
-                    ) {
-                        Text("Показать", color = AccentBlueBright, fontSize = 12.sp)
-                    }
+                    Text(
+                        text = "Скрыть",
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .clickable { revealedBlocked = false }
+                            .padding(horizontal = 6.dp)
+                    )
+                    Text(
+                        text = "Разблокировать",
+                        color = AccentBlueBright,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .clickable { viewModel.unblockAuthor(reply.author) }
+                            .padding(start = 6.dp)
+                    )
                 }
+                Spacer(modifier = Modifier.height(8.dp))
             }
-        } else {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (reply.isMarkedBest()) Color(0xFF262319) else CardDark
-                ),
-                border = BorderStroke(
-                    0.75.dp,
-                    if (reply.isMarkedBest()) BestAnswerGold.copy(alpha = 0.55f) else CardBorder
-                )
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    if (isAuthorBlocked) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(DownvoteRed.copy(alpha = 0.12f))
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Пользователь в ЧС",
-                                color = DownvoteRed,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "Скрыть",
-                                color = TextSecondary,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .clickable { revealedBlocked = false }
-                                    .padding(horizontal = 6.dp)
-                            )
-                            Text(
-                                text = "Разблокировать",
-                                color = AccentBlueBright,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .clickable { viewModel.unblockAuthor(reply.author) }
-                                    .padding(start = 6.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
 
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val avatarSize = if (isChild) 28.dp else 34.dp
+                AsyncImage(
+                    model = reply.author?.resolvedAvatarUrl(),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(avatarSize)
+                        .clip(CircleShape)
+                        .background(SurfaceElevated)
+                        .clickable(enabled = canOpenAuthor) {
+                            reply.author?.let { onAuthorClick(it) }
+                        },
+                    contentScale = ContentScale.Crop
+                )
+                Spacer(modifier = Modifier.width(9.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AsyncImage(
-                            model = reply.author?.resolvedAvatarUrl(),
-                            contentDescription = null,
+                        Text(
+                            text = reply.author?.displayName() ?: "anonymous",
+                            color = TextPrimary,
+                            fontSize = if (isChild) 12.5.sp else 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(SurfaceElevated)
+                                .weight(1f, fill = false)
                                 .clickable(enabled = canOpenAuthor) {
                                     reply.author?.let { onAuthorClick(it) }
-                                },
-                            contentScale = ContentScale.Crop
+                                }
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = reply.author?.displayName() ?: "anonymous",
-                                    color = TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    modifier = Modifier.clickable(enabled = canOpenAuthor) {
-                                        reply.author?.let { onAuthorClick(it) }
-                                    }
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = ContentParser.formatRelativeTime(reply.createdAt),
-                                    color = TextSecondary,
-                                    fontSize = 12.sp
-                                )
-                                if (reply.isEdited()) {
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = "Изменено",
-                                        color = TextSecondary,
-                                        fontSize = 11.sp
-                                    )
-                                }
-                                if (reply.isMarkedBest()) {
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.Star,
-                                        contentDescription = "Лучший ответ",
-                                        tint = BestAnswerGold,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = ContentParser.formatRelativeTime(reply.createdAt),
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                        if (reply.isEdited()) {
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = reply.author?.rankTitle() ?: "Новичок",
+                                text = "Изменено",
                                 color = TextSecondary,
-                                fontSize = 12.sp
+                                fontSize = 11.sp
                             )
                         }
+                        if (reply.isMarkedBest()) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = "Лучший ответ",
+                                tint = BestAnswerGold,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = reply.author?.rankTitle() ?: "Новичок",
+                            color = TextSecondary,
+                            fontSize = 11.5.sp
+                        )
+                        if (replyingToAuthor != null) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.SubdirectoryArrowRight,
+                                contentDescription = null,
+                                tint = AccentBlueBright,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                text = replyingToAuthor.displayName(),
+                                color = AccentBlueBright,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable {
+                                    onAuthorClick(replyingToAuthor)
+                                }
+                            )
+                        }
+                    }
+                }
 
-                        IconButton(
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreHoriz,
+                            contentDescription = "Меню ответа",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = SurfaceElevated
+                    ) {
+                        if (canOpenAuthor) {
+                            DropdownMenuItem(
+                                text = { Text("Открыть профиль", color = TextPrimary) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Person, contentDescription = null, tint = AccentBlueBright, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    reply.author?.let { onAuthorClick(it) }
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Ответить", color = TextPrimary) },
                             onClick = {
+                                menuExpanded = false
+                                onReplyClick()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Поделиться", color = TextPrimary) },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Share, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     putExtra(Intent.EXTRA_TEXT, "https://otvet.mail.ru/question/$topicId")
                                     type = "text/plain"
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, null))
-                            },
-                            modifier = Modifier.size(30.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Share,
-                                contentDescription = "Поделиться",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(18.dp)
+                            }
+                        )
+                        if (!reply.isMarkedBest() && !isChild) {
+                            DropdownMenuItem(
+                                text = { Text("Лучший ответ", color = BestAnswerGold) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onMarkBest()
+                                }
                             )
                         }
-
-                        Box {
-                            IconButton(
-                                onClick = { menuExpanded = true },
-                                modifier = Modifier.size(30.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreHoriz,
-                                    contentDescription = "Меню ответа",
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false },
-                                containerColor = SurfaceElevated
-                            ) {
-                                if (canOpenAuthor) {
-                                    DropdownMenuItem(
-                                        text = { Text("Открыть профиль", color = TextPrimary) },
-                                        leadingIcon = {
-                                            Icon(Icons.Outlined.Person, contentDescription = null, tint = AccentBlueBright, modifier = Modifier.size(18.dp))
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            reply.author?.let { onAuthorClick(it) }
-                                        }
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text("Ответить", color = TextPrimary) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onReplyClick(reply)
-                                    }
-                                )
-                                if (!reply.isMarkedBest() && depth == 0) {
-                                    DropdownMenuItem(
-                                        text = { Text("Лучший ответ", color = BestAnswerGold) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onMarkBest(reply)
-                                        }
-                                    )
-                                }
-                                if (reply.author != null) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = if (isAuthorBlocked) "Разблокировать автора" else "Заблокировать автора",
-                                                color = if (isAuthorBlocked) AccentBlueBright else DownvoteRed
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            if (isAuthorBlocked) {
-                                                viewModel.unblockAuthor(reply.author)
-                                            } else {
-                                                viewModel.blockAuthor(reply.author)
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (parsed.text.isNotBlank() || parsed.segments.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        RichContentText(
-                            parsed = parsed,
-                            color = TextPrimary,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                            onMentionClick = onMentionClick
-                        )
-                    }
-
-                    if (parsed.images.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        parsed.images.forEach { img ->
-                            AsyncImage(
-                                model = img,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 220.dp)
-                                    .clip(RoundedCornerShape(10.dp)),
-                                contentScale = ContentScale.Crop
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val myReact = reply.myReaction()
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDropUp,
-                            contentDescription = "Лайк",
-                            tint = if (myReact == 1) UpvoteGreen else TextSecondary,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clickable { onUpvote(reply) }
-                        )
-                        Text(
-                            text = reply.score().toString(),
-                            color = when (myReact) {
-                                1 -> UpvoteGreen
-                                2, -1 -> DownvoteRed
-                                else -> TextSecondary
-                            },
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDropDown,
-                            contentDescription = "Дизлайк",
-                            tint = if (myReact == 2 || myReact == -1) DownvoteRed else TextSecondary,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clickable { onDownvote(reply) }
-                        )
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Text(
-                            text = "Ответить",
-                            color = AccentBlueBright,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.clickable { onReplyClick(reply) }
-                        )
-
-                        if (totalChildCount > 0) {
-                            Spacer(modifier = Modifier.width(14.dp))
-                            if (isBranchLoading) {
-                                CircularProgressIndicator(
-                                    color = AccentBlueBright,
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable {
-                                            if (children.isEmpty()) {
-                                                expanded = true
-                                                viewModel.loadChildReplies(topicId, reply.id)
-                                            } else {
-                                                expanded = !expanded
-                                            }
-                                        }
-                                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (expanded && children.isNotEmpty()) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = null,
-                                        tint = AccentBlueBright,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(2.dp))
+                        if (reply.author != null) {
+                            DropdownMenuItem(
+                                text = {
                                     Text(
-                                        text = when {
-                                            children.isEmpty() -> "Показать ответы ($totalChildCount)"
-                                            expanded -> "Свернуть (${children.size})"
-                                            else -> "Развернуть (${children.size})"
-                                        },
-                                        color = AccentBlueBright,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
+                                        text = if (isAuthorBlocked) "Разблокировать автора" else "Заблокировать автора",
+                                        color = if (isAuthorBlocked) AccentBlueBright else DownvoteRed
                                     )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    if (isAuthorBlocked) {
+                                        viewModel.unblockAuthor(reply.author)
+                                    } else {
+                                        viewModel.blockAuthor(reply.author)
+                                    }
                                 }
-                            }
+                            )
                         }
                     }
                 }
             }
-        }
 
-        AnimatedVisibility(
-            visible = expanded && children.isNotEmpty(),
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
-            Column {
-                children.forEach { child ->
-                    ReplyTreeNode(
-                        reply = child,
-                        depth = depth + 1,
-                        topicId = topicId,
-                        viewModel = viewModel,
-                        onUpvote = onUpvote,
-                        onDownvote = onDownvote,
-                        onMarkBest = onMarkBest,
-                        onReplyClick = onReplyClick,
-                        onAuthorClick = onAuthorClick,
-                        onMentionClick = onMentionClick
+            if (parsed.text.isNotBlank() || parsed.segments.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(7.dp))
+                RichContentText(
+                    parsed = parsed,
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    onMentionClick = onMentionClick
+                )
+            }
+
+            if (parsed.images.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                parsed.images.forEach { img ->
+                    AsyncImage(
+                        model = img,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .clip(RoundedCornerShape(10.dp)),
+                        contentScale = ContentScale.Crop
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
+
+            Spacer(modifier = Modifier.height(9.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val myReact = reply.myReaction()
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDropUp,
+                    contentDescription = "Лайк",
+                    tint = if (myReact == 1) UpvoteGreen else TextSecondary,
+                    modifier = Modifier
+                        .size(23.dp)
+                        .clickable { onUpvote() }
+                )
+                Text(
+                    text = reply.score().toString(),
+                    color = when (myReact) {
+                        1 -> UpvoteGreen
+                        2, -1 -> DownvoteRed
+                        else -> TextSecondary
+                    },
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 3.dp)
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDropDown,
+                    contentDescription = "Дизлайк",
+                    tint = if (myReact == 2 || myReact == -1) DownvoteRed else TextSecondary,
+                    modifier = Modifier
+                        .size(23.dp)
+                        .clickable { onDownvote() }
+                )
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelectedTarget) AccentBlue.copy(alpha = 0.22f) else SurfaceElevated.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onReplyClick() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Reply,
+                            contentDescription = null,
+                            tint = AccentBlueBright,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Ответить",
+                            color = AccentBlueBright,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                if (totalChildCount > 0) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    if (isBranchLoading) {
+                        CircularProgressIndicator(
+                            color = AccentBlueBright,
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF1A283A),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onToggleBranch() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (branchExpanded && loadedChildCount > 0) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = null,
+                                    tint = AccentBlueBright,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = when {
+                                        loadedChildCount == 0 -> "Ответы ($totalChildCount)"
+                                        branchExpanded -> "Свернуть ($loadedChildCount)"
+                                        else -> "Развернуть ($loadedChildCount)"
+                                    },
+                                    color = AccentBlueBright,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

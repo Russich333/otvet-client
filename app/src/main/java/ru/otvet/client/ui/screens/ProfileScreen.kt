@@ -65,6 +65,9 @@ fun ProfileScreen(
     }
 
     val profile = viewModel.userProfile
+    val hasAuthHeader = remember(viewModel.sessionValid, viewModel.isLoggedIn) {
+        SessionManager.getAuthorization().isNotBlank() || SessionManager.getCookie().isNotBlank()
+    }
     val tabs = listOf(
         "Вопросы (${viewModel.profileCounts?.topicsCount ?: viewModel.myTopics.size})",
         "Ответы (${viewModel.profileCounts?.repliesCount ?: viewModel.myReplies.size})",
@@ -193,6 +196,25 @@ fun ProfileScreen(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
+
+                    if (viewModel.isLoggedIn && !viewModel.sessionValid) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = DownvoteRed.copy(alpha = 0.14f),
+                            border = BorderStroke(0.75.dp, DownvoteRed.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp)
+                        ) {
+                            Text(
+                                text = "Сессия устарела (401/403). Нажми «Обновить Cookie» и вставь свежий cURL (bash) из DevTools с otvet.mail.ru.",
+                                color = DownvoteRed,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
 
                     if (viewModel.isLoggedIn) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -482,7 +504,7 @@ private fun CookieAuthScreen(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Скопируй запрос как cURL (bash) в DevTools, сохрани в cookie.txt и выбери файл кнопкой ниже.",
+            text = "В DevTools на otvet.mail.ru нажми ПКМ по любому POST/GET запросу к /api/ (например, notifications или answers) → Копировать как cURL (bash) и вставь сюда. Это подхватит и Cookie, и Authorization токен.",
             color = TextSecondary,
             fontSize = 13.sp
         )

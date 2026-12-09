@@ -85,6 +85,7 @@ class OtvetViewModel : ViewModel() {
     var isLoadingQuestion by mutableStateOf(false)
     var answerSortMode by mutableStateOf(AnswerSortMode.DATE_DESC)
     var replyTargetId by mutableStateOf<Long?>(null)
+    var replyRootId by mutableStateOf<Long?>(null)
     var replyTargetMention by mutableStateOf<MentionInfo?>(null)
     var actionMessage by mutableStateOf<String?>(null)
 
@@ -113,6 +114,7 @@ class OtvetViewModel : ViewModel() {
 
     // Own Profile
     var isLoggedIn by mutableStateOf(SessionManager.isLoggedIn())
+    var sessionValid by mutableStateOf(SessionManager.hasValidAuthTokens())
     var userProfile by mutableStateOf<UserProfile?>(null)
     var karma by mutableStateOf<KarmaResult?>(null)
     var profileCounts by mutableStateOf<ProfileCountResult?>(null)
@@ -201,6 +203,7 @@ class OtvetViewModel : ViewModel() {
             avatarUrl = detectedAvatar
         )
         isLoggedIn = true
+        sessionValid = SessionManager.hasValidAuthTokens()
         refreshProfile()
         loadFeed(reset = true)
         loadMyFeed(reset = true)
@@ -208,6 +211,7 @@ class OtvetViewModel : ViewModel() {
 
     fun refreshProfile() {
         isLoggedIn = SessionManager.isLoggedIn()
+        sessionValid = SessionManager.hasValidAuthTokens()
 
         val cachedId = SessionManager.getUserId()
         val cachedUsername = SessionManager.getUsername()
@@ -224,6 +228,33 @@ class OtvetViewModel : ViewModel() {
         }
 
         viewModelScope.launch {
+            // Check real session validity via /api/auth/me
+            try {
+                val meResp = ApiClient.api.getAuthMe()
+                if (meResp.isSuccessful) {
+                    sessionValid = true
+                    val obj = meResp.body()?.takeIf { it.isJsonObject }?.asJsonObject
+                    val resObj = obj?.getAsJsonObject("result") ?: obj
+                    val meId = resObj?.get("id")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
+                    val meUser = resObj?.get("username")?.takeIf { it.isJsonPrimitive }?.asString
+                    val meNick = resObj?.get("nick")?.takeIf { it.isJsonPrimitive }?.asString
+                    val meAvatar = resObj?.get("avatar")?.takeIf { it.isJsonPrimitive }?.asString
+                    val meLevel = resObj?.get("level")?.takeIf { it.isJsonPrimitive }?.asInt
+                    if (meId > 0 || !meUser.isNullOrBlank()) {
+                        SessionManager.saveUserInfo(
+                            userId = meId,
+                            username = meUser,
+                            nick = meNick,
+                            avatarUrl = meAvatar,
+                            level = meLevel
+                        )
+                    }
+                } else if (meResp.code() == 401 || meResp.code() == 403) {
+                    sessionValid = false
+                }
+            } catch (_: Exception) {
+            }
+
             try {
                 unreadCount = ApiClient.api.getUnreadNotifications().result ?: 0
             } catch (_: Exception) {
@@ -373,11 +404,13 @@ class OtvetViewModel : ViewModel() {
                     val delta = if (targetState) 1 else -1
                     viewingUserProfile = prof.copy(subscribers = (prof.subscribers + delta).coerceAtLeast(0))
                     actionMessage = if (targetState) "Вы подписались на ${prof.displayName()}" else "Подписка отменена"
+                } else if (resp.code() == 401 || resp.code() == 403) {
+                    actionMessage = "Сессия истекла (${resp.code()}): вставь свежий cURL в Профиле"
                 } else {
                     actionMessage = "Ошибка подписки (${resp.code()})"
                 }
             } catch (_: Exception) {
-                actionMessage = if (!isLoggedIn) "Войдите в профиль, чтобы подписываться" else "Ошибка подписки"
+                actionMessage = "Ошибка подписки"
             }
         }
     }
@@ -388,19 +421,32 @@ class OtvetViewModel : ViewModel() {
         notificationsError = null
         viewModelScope.launch {
             try {
+                if (!SessionManager.hasValidAuthTokens()) {
+                    notificationsError = "Нет активной сессии. Открой Профиль → Обновить Cookie и вставь свежий cURL из браузера."
+                    isLoadingNotifications = false
+                    return@launch
+                }
+
                 unreadCount = try {
                     ApiClient.api.getUnreadNotifications().result ?: unreadCount
                 } catch (_: Exception) {
                     unreadCount
                 }
 
-                val resp = ApiClient.api.getNotifications(limit = 30, before = 999999999L)
+                // Try without `before` first (initial load in web client), fallback to `before=999999999`
+                var resp = ApiClient.api.getNotifications(limit = 30, before = null)
+                if (!resp.isSuccessful && resp.code() == 404) {
+                    resp = ApiClient.api.getNotifications(limit = 30, before = 999999999L)
+                }
+
                 if (resp.isSuccessful) {
+                    sessionValid = true
                     val parsed = NotificationParser.parseList(resp.body())
                     notifications.clear()
                     notifications.addAll(parsed)
-                } else if (resp.code() == 401) {
-                    notificationsError = "Войдите в профиль по Cookie, чтобы видеть уведомления"
+                } else if (resp.code() == 401 || resp.code() == 403) {
+                    sessionValid = false
+                    notificationsError = "Сессия устарела (код ${resp.code()}). Зайди в Профиль → Обновить Cookie и вставь свежий cURL (bash) с сайта otvet.mail.ru."
                 } else {
                     notificationsError = "Сервер вернул код ${resp.code()}"
                 }
@@ -626,6 +672,7 @@ class OtvetViewModel : ViewModel() {
     fun openQuestion(topicId: Long) {
         isLoadingQuestion = true
         replyTargetId = null
+        replyRootId = null
         replyTargetMention = null
         loadedChildReplies.clear()
         loadingBranchIds.clear()
@@ -691,8 +738,9 @@ class OtvetViewModel : ViewModel() {
         }
     }
 
-    fun setReplyTarget(reply: ReplyItem) {
+    fun setReplyTarget(reply: ReplyItem, rootThreadId: Long = reply.id) {
         replyTargetId = reply.id
+        replyRootId = rootThreadId
         val author = reply.author
         replyTargetMention = if (author != null) {
             MentionInfo(
@@ -708,6 +756,7 @@ class OtvetViewModel : ViewModel() {
 
     fun clearReplyTarget() {
         replyTargetId = null
+        replyRootId = null
         replyTargetMention = null
     }
 
@@ -782,7 +831,7 @@ class OtvetViewModel : ViewModel() {
                 )
                 replaceTopicInLists(updated)
             } catch (_: Exception) {
-                actionMessage = if (!isLoggedIn) "Войдите по Cookie в профиле, чтобы оценивать" else "Ошибка оценки"
+                actionMessage = "Обновите cURL в Профиле, чтобы оценивать"
             }
         }
     }
@@ -797,7 +846,7 @@ class OtvetViewModel : ViewModel() {
                 actionMessage = if (newValue) "Добавлено в закладки" else "Убрано из закладок"
                 loadProfileTabs()
             } catch (_: Exception) {
-                actionMessage = if (!isLoggedIn) "Войдите по Cookie для закладок" else "Ошибка закладки"
+                actionMessage = "Обновите cURL в Профиле для закладок"
             }
         }
     }
@@ -816,7 +865,7 @@ class OtvetViewModel : ViewModel() {
                 )
                 currentQuestion?.id?.let { openQuestion(it) }
             } catch (_: Exception) {
-                actionMessage = if (!isLoggedIn) "Войдите по Cookie, чтобы оценивать" else "Ошибка оценки ответа"
+                actionMessage = "Обновите cURL в Профиле, чтобы оценивать ответы"
             }
         }
     }
@@ -856,12 +905,13 @@ class OtvetViewModel : ViewModel() {
                 )
                 val mentionIds = if (mention != null && mention.userId > 0) listOf(mention.userId) else emptyList()
                 val targetId = if (isThreadComposer) replyTargetId else null
+                val rootId = if (isThreadComposer) (replyRootId ?: replyTargetId) else null
 
                 val req = PostAnswerRequest(
                     content = doc,
                     mentions = mentionIds,
                     topicId = qId,
-                    parentId = targetId,
+                    parentId = rootId,
                     replyTo = targetId
                 )
                 val response = ApiClient.api.postAnswer(
@@ -869,6 +919,7 @@ class OtvetViewModel : ViewModel() {
                     body = req
                 )
                 if (response.isSuccessful) {
+                    sessionValid = true
                     val createdReply = response.body()?.result
                     createdReply?.author?.let { auth ->
                         SessionManager.saveUserInfo(
@@ -879,6 +930,7 @@ class OtvetViewModel : ViewModel() {
                             level = auth.level
                         )
                     }
+                    val threadToReload = rootId
                     if (isThreadComposer) {
                         clearReplyTarget()
                     } else {
@@ -886,11 +938,17 @@ class OtvetViewModel : ViewModel() {
                     }
                     onSuccess()
                     openQuestion(qId)
+                    if (threadToReload != null) {
+                        loadChildReplies(qId, threadToReload)
+                    }
                     refreshProfile()
                     actionMessage = "Ответ опубликован"
+                } else if (response.code() == 401 || response.code() == 403) {
+                    sessionValid = false
+                    actionMessage = "Сессия истекла (${response.code()}): вставь свежий cURL (bash) с otvet.mail.ru в Профиле"
                 } else {
-                    val errBody = response.errorBody()?.string()?.take(160).orEmpty()
-                    actionMessage = "Ошибка (${response.code()}): ${errBody.ifBlank { "обновите Cookie в профиле" }}"
+                    val errBody = response.errorBody()?.string()?.take(140).orEmpty()
+                    actionMessage = "Ошибка (${response.code()}): ${errBody.ifBlank { "не удалось отправить" }}"
                 }
             } catch (e: Exception) {
                 actionMessage = "Ошибка сети: ${e.localizedMessage ?: "проверьте интернет"}"
@@ -949,6 +1007,7 @@ class OtvetViewModel : ViewModel() {
                 )
                 val response = ApiClient.api.createQuestion(req)
                 if (response.isSuccessful) {
+                    sessionValid = true
                     val created = response.body()?.result
                     if (created != null && created.id > 0) {
                         created.author?.let { auth ->
@@ -967,9 +1026,12 @@ class OtvetViewModel : ViewModel() {
                     } else {
                         actionMessage = "Сервер не вернул ID вопроса"
                     }
+                } else if (response.code() == 401 || response.code() == 403) {
+                    sessionValid = false
+                    actionMessage = "Сессия истекла (${response.code()}): вставь свежий cURL в Профиле"
                 } else {
-                    val errBody = response.errorBody()?.string()?.take(160).orEmpty()
-                    actionMessage = "Ошибка (${response.code()}): ${errBody.ifBlank { "обновите Cookie в профиле" }}"
+                    val errBody = response.errorBody()?.string()?.take(140).orEmpty()
+                    actionMessage = "Ошибка (${response.code()}): ${errBody.ifBlank { "не удалось создать" }}"
                 }
             } catch (e: Exception) {
                 actionMessage = "Ошибка публикации: ${e.localizedMessage}"

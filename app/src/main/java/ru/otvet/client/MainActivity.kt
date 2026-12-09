@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,9 +23,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,9 +82,9 @@ fun OtvetMainApp(viewModel: OtvetViewModel = viewModel()) {
     val bottomTabs = remember {
         listOf(
             BottomTabDef("feed", "Главная", Icons.Rounded.Home, Icons.Outlined.Home),
-            BottomTabDef("my_feed", "Моя лента", Icons.Rounded.Favorite, Icons.Outlined.FavoriteBorder),
-            BottomTabDef("create", "Создать", Icons.Rounded.AddBox, Icons.Outlined.AddBox),
-            BottomTabDef("spaces", "Пространства", Icons.Rounded.GridView, Icons.Outlined.GridView),
+            BottomTabDef("my_feed", "Подписки", Icons.Rounded.Favorite, Icons.Outlined.FavoriteBorder),
+            BottomTabDef("create", "Создать", Icons.Rounded.AddCircle, Icons.Outlined.AddCircleOutline),
+            BottomTabDef("spaces", "Темы", Icons.Rounded.GridView, Icons.Outlined.GridView),
             BottomTabDef("profile", "Профиль", Icons.Rounded.Person, Icons.Outlined.Person)
         )
     }
@@ -132,7 +135,7 @@ fun OtvetMainApp(viewModel: OtvetViewModel = viewModel()) {
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Menu,
-                                    contentDescription = "Пространства",
+                                    contentDescription = "Темы",
                                     tint = TextSecondary
                                 )
                             }
@@ -203,51 +206,78 @@ fun OtvetMainApp(viewModel: OtvetViewModel = viewModel()) {
         },
         bottomBar = {
             if (isMainTab) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(NavBarBg)
-                        .navigationBarsPadding()
+                Surface(
+                    color = NavBarBg,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    HorizontalDivider(color = CardBorder, thickness = 0.75.dp)
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(60.dp)
-                            .padding(horizontal = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .navigationBarsPadding()
                     ) {
-                        bottomTabs.forEach { tab ->
-                            val selected = currentRoute == tab.route
-                            val tint = if (selected) TextPrimary else TextSecondary
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clickable {
-                                        if (tab.route == "spaces" && currentRoute == "spaces") {
-                                            viewModel.closeSpace()
-                                        }
-                                        navigateToTab(tab.route)
-                                    },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label,
-                                    tint = tint,
-                                    modifier = Modifier.size(23.dp)
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = tab.label,
-                                    color = tint,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                        HorizontalDivider(color = CardBorder, thickness = 0.75.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(62.dp)
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            bottomTabs.forEach { tab ->
+                                val selected = currentRoute == tab.route
+                                val isCreate = tab.route == "create"
+                                val tint = when {
+                                    isCreate -> AccentBlueBright
+                                    selected -> TextPrimary
+                                    else -> TextSecondary
+                                }
+                                val interactionSource = remember { MutableInteractionSource() }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clickable(
+                                            interactionSource = interactionSource,
+                                            indication = null
+                                        ) {
+                                            if (tab.route == "spaces" && currentRoute == "spaces") {
+                                                viewModel.closeSpace()
+                                            }
+                                            navigateToTab(tab.route)
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(
+                                                if (selected && !isCreate) AccentBlue.copy(alpha = 0.16f)
+                                                else Color.Transparent
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 3.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label,
+                                            tint = tint,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = tab.label,
+                                        color = tint,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected || isCreate) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        textAlign = TextAlign.Center,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
