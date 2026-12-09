@@ -71,29 +71,9 @@ data class UserProfile(
         return "user_$id"
     }
 
-    fun rankTitle(): String = when (level) {
-        0 -> "Новичок"
-        1 -> "Ученик"
-        2 -> "Знаток"
-        3 -> "Профи"
-        4 -> "Мастер"
-        5 -> "Гуру"
-        6 -> "Мыслитель"
-        7 -> "Мудрец"
-        8 -> "Оракул"
-        9 -> "Гений"
-        else -> "Уровень $level"
-    }
+    fun rankTitle(): String = levelToRankTitle(level)
 
-    fun resolvedAvatarUrl(): String? {
-        val raw = avatar?.trim().orEmpty()
-        if (raw.isEmpty()) return null
-        return when {
-            raw.startsWith("http://") || raw.startsWith("https://") -> raw
-            raw.startsWith("/") -> "https://otvet.mail.ru$raw"
-            else -> "https://otvet.mail.ru/api/pictures/images/$raw"
-        }
-    }
+    fun resolvedAvatarUrl(): String? = resolveMediaUrl(avatar)
 }
 
 data class ProfileCountResponse(
@@ -166,6 +146,7 @@ data class TopicItem(
     val tags: List<TagItem>? = null,
     val spaces: List<SpaceItem>? = null,
     @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null,
     @SerializedName("topic_type") val topicType: Int? = null,
     @SerializedName("is_bookmarked") val isBookmarked: Boolean? = null,
     val bookmarked: Boolean? = null
@@ -184,6 +165,8 @@ data class TopicItem(
     }
 
     fun isSaved(): Boolean = (isBookmarked == true) || (bookmarked == true)
+
+    fun isEdited(): Boolean = !updatedAt.isNullOrBlank() && updatedAt != createdAt
 }
 
 data class ReplyItem(
@@ -227,27 +210,24 @@ data class AuthorItem(
     val nick: String? = null,
     val username: String? = null,
     val avatar: String? = null,
-    val level: Int = 0
+    val level: Int = 0,
+    val rank: String? = null
 ) {
     fun displayName(): String {
         val n = nick?.trim().orEmpty()
         if (n.isNotEmpty()) return n
         val u = username?.trim().orEmpty()
         if (u.isNotEmpty()) return u
-        return "user_$id"
+        return "anonymous"
     }
 
-    fun resolvedAvatarUrl(): String? {
-        val raw = avatar?.trim().orEmpty()
-        if (raw.isEmpty()) return null
-        return if (raw.startsWith("http://") || raw.startsWith("https://")) {
-            raw
-        } else if (raw.startsWith("/")) {
-            "https://otvet.mail.ru$raw"
-        } else {
-            "https://otvet.mail.ru/api/pictures/images/$raw"
-        }
+    fun rankTitle(): String {
+        val custom = rank?.trim().orEmpty()
+        if (custom.isNotEmpty()) return custom
+        return levelToRankTitle(level)
     }
+
+    fun resolvedAvatarUrl(): String? = resolveMediaUrl(avatar)
 }
 
 data class ReactionCounter(
@@ -270,7 +250,56 @@ data class SpaceItem(
     val title: String = "",
     val description: String? = null,
     val path: String? = null,
-    val icon: String? = null
+    val slug: String? = null,
+    val alias: String? = null,
+    val icon: JsonElement? = null,
+    @SerializedName("icon_url") val iconUrl: String? = null,
+    val image: JsonElement? = null,
+    val avatar: JsonElement? = null,
+    val logo: JsonElement? = null,
+    val picture: JsonElement? = null,
+    val color: String? = null,
+    @SerializedName("bg_color") val bgColor: String? = null,
+    @SerializedName("background_color") val backgroundColor: String? = null,
+    @SerializedName("subscribers_count") val subscribersCount: Int? = null,
+    @SerializedName("topics_count") val topicsCount: Int? = null
+) {
+    fun resolvedPath(): String {
+        return listOf(path, slug, alias)
+            .firstOrNull { !it.isNullOrBlank() }
+            ?.trim()
+            ?.removePrefix("/")
+            ?: id.toString()
+    }
+
+    fun resolvedIconUrl(): String? {
+        val fromPrimitive = iconUrl?.takeIf { it.isNotBlank() }
+        if (fromPrimitive != null) return resolveMediaUrl(fromPrimitive)
+        val candidates = listOf(icon, avatar, image, logo, picture)
+        for (el in candidates) {
+            val extracted = extractUrlFromJsonElement(el)
+            if (!extracted.isNullOrBlank()) return resolveMediaUrl(extracted)
+        }
+        return null
+    }
+
+    fun resolvedColorHex(): String? {
+        return listOf(color, bgColor, backgroundColor)
+            .firstOrNull { !it.isNullOrBlank() }
+            ?.trim()
+    }
+}
+
+data class NotificationItem(
+    val id: String,
+    val title: String,
+    val body: String,
+    val actorName: String,
+    val actorAvatar: String?,
+    val topicId: Long?,
+    val createdAt: String?,
+    val isRead: Boolean,
+    val typeLabel: String
 )
 
 data class BookmarkRequest(
@@ -321,3 +350,45 @@ data class BestAnswerRequest(
     @SerializedName("reply_id") val replyId: Long,
     @SerializedName("topic_id") val topicId: Long
 )
+
+fun levelToRankTitle(level: Int): String = when (level) {
+    0 -> "Новичок"
+    1 -> "Ученик"
+    2 -> "Знаток"
+    3 -> "Профи"
+    4 -> "Мастер"
+    5 -> "Гуру"
+    6 -> "Мыслитель"
+    7 -> "Мудрец"
+    8 -> "Оракул"
+    9 -> "Гений"
+    else -> "Уровень $level"
+}
+
+fun extractUrlFromJsonElement(el: JsonElement?): String? {
+    if (el == null || el.isJsonNull) return null
+    if (el.isJsonPrimitive) {
+        return el.asString.trim().takeIf { it.isNotEmpty() }
+    }
+    if (el.isJsonObject) {
+        val obj = el.asJsonObject
+        val keys = listOf("url", "src", "dark", "light", "icon", "default", "mobile", "path", "image", "svg", "id")
+        for (k in keys) {
+            val child = obj.get(k)
+            val found = extractUrlFromJsonElement(child)
+            if (!found.isNullOrBlank()) return found
+        }
+    }
+    return null
+}
+
+fun resolveMediaUrl(rawValue: String?): String? {
+    val raw = rawValue?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    return when {
+        raw.startsWith("http://") || raw.startsWith("https://") -> raw
+        raw.startsWith("//") -> "https:$raw"
+        raw.startsWith("/") -> "https://otvet.mail.ru$raw"
+        else -> "https://otvet.mail.ru/api/pictures/images/$raw"
+    }
+}

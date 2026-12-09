@@ -10,16 +10,31 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import ru.otvet.client.data.model.*
 import ru.otvet.client.data.network.ApiClient
+import ru.otvet.client.data.network.BlockedUser
+import ru.otvet.client.data.network.BlocklistManager
 import ru.otvet.client.data.network.SessionManager
 import ru.otvet.client.data.parser.ContentParser
+import ru.otvet.client.data.parser.NotificationParser
 
 enum class FeedMode(val title: String) {
     NEW("Новое"),
-    RECOMMENDATIONS("Рекомендации")
+    RECOMMENDATIONS("Популярное")
+}
+
+enum class MyFeedTab(val title: String) {
+    RECOMMENDATIONS("Рекомендации"),
+    SUBSCRIPTIONS("Подписки")
+}
+
+enum class AnswerSortMode {
+    DATE_DESC,
+    DATE_ASC,
+    RATING
 }
 
 class OtvetViewModel : ViewModel() {
 
+    // Main feed
     val feedItems = mutableStateListOf<TopicItem>()
     var isLoadingFeed by mutableStateOf(false)
     var isLoadingMore by mutableStateOf(false)
@@ -27,23 +42,50 @@ class OtvetViewModel : ViewModel() {
     var feedMode by mutableStateOf(FeedMode.NEW)
     var selectedRank by mutableIntStateOf(0)
     var isCompactMode by mutableStateOf(SessionManager.isCompactMode())
-    var unreadCount by mutableIntStateOf(0)
 
+    // My feed (tab 2)
+    val myFeedItems = mutableStateListOf<TopicItem>()
+    var isLoadingMyFeed by mutableStateOf(false)
+    var isLoadingMoreMyFeed by mutableStateOf(false)
+    var myFeedError by mutableStateOf<String?>(null)
+    var myFeedTab by mutableStateOf(MyFeedTab.RECOMMENDATIONS)
+
+    // Spaces & space feed (tab 4)
+    val spaces = mutableStateListOf<SpaceItem>()
+    var isLoadingSpaces by mutableStateOf(false)
+    var selectedSpace by mutableStateOf<SpaceItem?>(null)
+    val spaceFeedItems = mutableStateListOf<TopicItem>()
+    var isLoadingSpaceFeed by mutableStateOf(false)
+    var isLoadingMoreSpaceFeed by mutableStateOf(false)
+    var spaceFeedError by mutableStateOf<String?>(null)
+
+    // Notifications
+    var unreadCount by mutableIntStateOf(0)
+    val notifications = mutableStateListOf<NotificationItem>()
+    var isLoadingNotifications by mutableStateOf(false)
+    var notificationsError by mutableStateOf<String?>(null)
+
+    // Client-side Blocklist
+    val blockedUsers = mutableStateListOf<BlockedUser>()
+
+    // Question detail
     var currentQuestion by mutableStateOf<TopicItem?>(null)
     val currentAnswers = mutableStateListOf<ReplyItem>()
     var isLoadingQuestion by mutableStateOf(false)
-    var answersOrderAsc by mutableStateOf(true)
+    var answerSortMode by mutableStateOf(AnswerSortMode.DATE_DESC)
     var replyTargetId by mutableStateOf<Long?>(null)
     var replyTargetAuthor by mutableStateOf<String?>(null)
     var actionMessage by mutableStateOf<String?>(null)
 
+    // Search
     val searchResults = mutableStateListOf<TopicItem>()
     var isSearching by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
 
-    val spaces = mutableStateListOf<SpaceItem>()
+    // Create question
     var isPublishing by mutableStateOf(false)
 
+    // Profile
     var isLoggedIn by mutableStateOf(SessionManager.isLoggedIn())
     var userProfile by mutableStateOf<UserProfile?>(null)
     var karma by mutableStateOf<KarmaResult?>(null)
@@ -56,13 +98,76 @@ class OtvetViewModel : ViewModel() {
     var isLoadingProfileContent by mutableStateOf(false)
 
     init {
+        blockedUsers.addAll(BlocklistManager.getAll())
         loadFeed(reset = true)
+        loadMyFeed(reset = true)
         loadSpaces()
         refreshProfile()
     }
 
+    fun resolveSpace(space: SpaceItem?): SpaceItem? {
+        if (space == null) return null
+        val full = spaces.firstOrNull { it.id == space.id }
+            ?: spaces.firstOrNull { it.title.equals(space.title, ignoreCase = true) }
+        return full ?: space
+    }
+
+    fun isAuthorBlocked(author: AuthorItem?): Boolean {
+        return BlocklistManager.matches(blockedUsers, author)
+    }
+
+    fun blockAuthor(author: AuthorItem?) {
+        if (author == null) return
+        val updated = BlocklistManager.block(author)
+        blockedUsers.clear()
+        blockedUsers.addAll(updated)
+        actionMessage = "Пользователь ${author.displayName()} добавлен в ЧС"
+    }
+
+    fun blockManual(identifier: String) {
+        if (identifier.isBlank()) return
+        val updated = BlocklistManager.blockManual(identifier)
+        blockedUsers.clear()
+        blockedUsers.addAll(updated)
+        actionMessage = "Добавлено в ЧС: $identifier"
+    }
+
+    fun unblockUser(user: BlockedUser) {
+        val updated = BlocklistManager.unblock(user)
+        blockedUsers.clear()
+        blockedUsers.addAll(updated)
+        actionMessage = "Пользователь ${user.displayLabel()} разблокирован"
+    }
+
+    fun unblockAuthor(author: AuthorItem?) {
+        if (author == null) return
+        val updated = BlocklistManager.unblockAuthor(author)
+        blockedUsers.clear()
+        blockedUsers.addAll(updated)
+        actionMessage = "Пользователь ${author.displayName()} разблокирован"
+    }
+
+    fun clearBlocklist() {
+        val updated = BlocklistManager.clearAll()
+        blockedUsers.clear()
+        blockedUsers.addAll(updated)
+        actionMessage = "Чёрный список очищен"
+    }
+
+    fun exportBlocklistJson(): String = BlocklistManager.exportJson()
+
+    fun importBlocklistText(raw: String) {
+        val (added, updated) = BlocklistManager.importFromText(raw)
+        blockedUsers.clear()
+        blockedUsers.addAll(updated)
+        actionMessage = if (added > 0) {
+            "Импортировано пользователей: $added (всего ${updated.size})"
+        } else {
+            "Новых записей для импорта не найдено"
+        }
+    }
+
     fun onWebAuthCompleted(detectedUserId: Long, detectedUsername: String, detectedAvatar: String, detectedNick: String) {
-        SessionManager.syncCookiesFromWebView()
         SessionManager.saveUserInfo(
             userId = detectedUserId,
             username = detectedUsername,
@@ -72,10 +177,10 @@ class OtvetViewModel : ViewModel() {
         isLoggedIn = true
         refreshProfile()
         loadFeed(reset = true)
+        loadMyFeed(reset = true)
     }
 
     fun refreshProfile() {
-        SessionManager.syncCookiesFromWebView()
         isLoggedIn = SessionManager.isLoggedIn()
 
         val cachedId = SessionManager.getUserId()
@@ -159,6 +264,55 @@ class OtvetViewModel : ViewModel() {
         }
     }
 
+    fun loadNotifications() {
+        if (isLoadingNotifications) return
+        isLoadingNotifications = true
+        notificationsError = null
+        viewModelScope.launch {
+            try {
+                unreadCount = try {
+                    ApiClient.api.getUnreadNotifications().result ?: unreadCount
+                } catch (_: Exception) {
+                    unreadCount
+                }
+
+                var resp = ApiClient.api.getNotifications(limit = 30, offset = 0)
+                if (!resp.isSuccessful || resp.body() == null) {
+                    resp = ApiClient.api.getNotificationsFallback(limit = 30, offset = 0)
+                }
+
+                if (resp.isSuccessful) {
+                    val parsed = NotificationParser.parseList(resp.body())
+                    notifications.clear()
+                    notifications.addAll(parsed)
+                } else if (resp.code() == 401) {
+                    notificationsError = "Войдите в профиль по Cookie, чтобы видеть уведомления"
+                } else {
+                    notificationsError = "Сервер вернул код ${resp.code()}"
+                }
+            } catch (e: Exception) {
+                notificationsError = "Ошибка загрузки уведомлений: ${e.localizedMessage ?: "нет сети"}"
+            } finally {
+                isLoadingNotifications = false
+            }
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch {
+            try {
+                ApiClient.api.markNotificationsRead()
+                unreadCount = 0
+                val updated = notifications.map { it.copy(isRead = true) }
+                notifications.clear()
+                notifications.addAll(updated)
+                actionMessage = "Уведомления отмечены прочитанными"
+            } catch (_: Exception) {
+                unreadCount = 0
+            }
+        }
+    }
+
     fun toggleCompactMode() {
         isCompactMode = !isCompactMode
         SessionManager.setCompactMode(isCompactMode)
@@ -214,6 +368,147 @@ class OtvetViewModel : ViewModel() {
         }
     }
 
+    fun selectMyFeedTab(tab: MyFeedTab) {
+        if (myFeedTab == tab && myFeedItems.isNotEmpty()) return
+        myFeedTab = tab
+        loadMyFeed(reset = true)
+    }
+
+    fun loadMyFeed(reset: Boolean = false) {
+        if (reset) {
+            if (isLoadingMyFeed) return
+            isLoadingMyFeed = true
+            myFeedError = null
+        } else {
+            if (isLoadingMoreMyFeed || isLoadingMyFeed) return
+            isLoadingMoreMyFeed = true
+        }
+
+        viewModelScope.launch {
+            try {
+                val response = when (myFeedTab) {
+                    MyFeedTab.RECOMMENDATIONS -> ApiClient.api.getRecommendations()
+                    MyFeedTab.SUBSCRIPTIONS -> {
+                        val lastId = if (reset) 0L else (myFeedItems.lastOrNull()?.id ?: 0L)
+                        val dir = if (lastId == 0L) 0 else 1
+                        try {
+                            ApiClient.api.getSubscriptionsFeed(limit = 20, pos = lastId, dir = dir)
+                        } catch (_: Exception) {
+                            ApiClient.api.getRecommendations()
+                        }
+                    }
+                }
+                val newItems = response.result?.feed.orEmpty()
+                if (reset) {
+                    myFeedItems.clear()
+                    myFeedItems.addAll(newItems)
+                } else {
+                    val existingIds = myFeedItems.map { it.id }.toSet()
+                    myFeedItems.addAll(newItems.filter { it.id !in existingIds })
+                }
+            } catch (e: Exception) {
+                myFeedError = "Ошибка загрузки: ${e.localizedMessage ?: "проверьте соединение"}"
+            } finally {
+                isLoadingMyFeed = false
+                isLoadingMoreMyFeed = false
+            }
+        }
+    }
+
+    fun loadSpaces() {
+        if (isLoadingSpaces) return
+        isLoadingSpaces = true
+        viewModelScope.launch {
+            try {
+                val resp = ApiClient.api.getSpaces()
+                spaces.clear()
+                spaces.addAll(resp.result.orEmpty())
+            } catch (_: Exception) {
+            } finally {
+                isLoadingSpaces = false
+            }
+        }
+    }
+
+    fun openSpace(space: SpaceItem) {
+        val resolved = resolveSpace(space) ?: space
+        selectedSpace = resolved
+        spaceFeedItems.clear()
+        loadSpaceFeed(reset = true)
+    }
+
+    fun closeSpace() {
+        selectedSpace = null
+        spaceFeedItems.clear()
+        spaceFeedError = null
+    }
+
+    fun loadSpaceFeed(reset: Boolean = false) {
+        val space = selectedSpace ?: return
+        if (reset) {
+            if (isLoadingSpaceFeed) return
+            isLoadingSpaceFeed = true
+            spaceFeedError = null
+        } else {
+            if (isLoadingMoreSpaceFeed || isLoadingSpaceFeed) return
+            isLoadingMoreSpaceFeed = true
+        }
+
+        viewModelScope.launch {
+            try {
+                val slug = space.resolvedPath()
+                val lastId = if (reset) 0L else (spaceFeedItems.lastOrNull()?.id ?: 0L)
+                val dir = if (lastId == 0L) 0 else 1
+                var items = try {
+                    ApiClient.api.getSpaceFeed(
+                        limit = 20,
+                        pos = lastId,
+                        dir = dir,
+                        storage = "space-$slug-posts",
+                        space = slug
+                    ).result?.feed.orEmpty()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+
+                if (items.isEmpty() && reset) {
+                    items = try {
+                        ApiClient.api.getSpaceFeed(
+                            limit = 20,
+                            pos = 0L,
+                            dir = 0,
+                            storage = "space-${space.id}-posts",
+                            space = space.id.toString()
+                        ).result?.feed.orEmpty()
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+
+                if (items.isEmpty() && reset && space.title.isNotBlank()) {
+                    items = try {
+                        ApiClient.api.searchTopics(text = space.title, limit = 20).result?.feed.orEmpty()
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+
+                if (reset) {
+                    spaceFeedItems.clear()
+                    spaceFeedItems.addAll(items)
+                } else {
+                    val existingIds = spaceFeedItems.map { it.id }.toSet()
+                    spaceFeedItems.addAll(items.filter { it.id !in existingIds })
+                }
+            } catch (e: Exception) {
+                spaceFeedError = "Ошибка загрузки пространства: ${e.localizedMessage ?: "проверьте соединение"}"
+            } finally {
+                isLoadingSpaceFeed = false
+                isLoadingMoreSpaceFeed = false
+            }
+        }
+    }
+
     fun openQuestion(topicId: Long) {
         isLoadingQuestion = true
         replyTargetId = null
@@ -221,13 +516,23 @@ class OtvetViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 val qResp = ApiClient.api.getQuestion(topicId)
-                currentQuestion = qResp.result ?: feedItems.firstOrNull { it.id == topicId }
+                currentQuestion = qResp.result
+                    ?: feedItems.firstOrNull { it.id == topicId }
+                    ?: myFeedItems.firstOrNull { it.id == topicId }
+                    ?: spaceFeedItems.firstOrNull { it.id == topicId }
+                val orderParam = if (answerSortMode == AnswerSortMode.DATE_ASC) "asc" else "desc"
                 val aResp = ApiClient.api.getAnswers(
                     id = topicId,
-                    orderBy = if (answersOrderAsc) "asc" else "desc"
+                    orderBy = orderParam
                 )
+                val rawReplies = aResp.result?.replies.orEmpty()
+                val sorted = if (answerSortMode == AnswerSortMode.RATING) {
+                    rawReplies.sortedWith(compareByDescending<ReplyItem> { it.isMarkedBest() }.thenByDescending { it.score() })
+                } else {
+                    rawReplies
+                }
                 currentAnswers.clear()
-                currentAnswers.addAll(aResp.result?.replies.orEmpty())
+                currentAnswers.addAll(sorted)
             } catch (e: Exception) {
                 actionMessage = "Не удалось загрузить вопрос: ${e.localizedMessage}"
             } finally {
@@ -236,9 +541,17 @@ class OtvetViewModel : ViewModel() {
         }
     }
 
-    fun toggleAnswersSort() {
-        answersOrderAsc = !answersOrderAsc
-        currentQuestion?.id?.let { openQuestion(it) }
+    fun setAnswerSort(mode: AnswerSortMode) {
+        answerSortMode = mode
+        if (mode == AnswerSortMode.RATING) {
+            val sorted = currentAnswers.sortedWith(
+                compareByDescending<ReplyItem> { it.isMarkedBest() }.thenByDescending { it.score() }
+            )
+            currentAnswers.clear()
+            currentAnswers.addAll(sorted)
+        } else {
+            currentQuestion?.id?.let { openQuestion(it) }
+        }
     }
 
     fun reactToTopic(topic: TopicItem, reactionType: Int) {
@@ -259,7 +572,7 @@ class OtvetViewModel : ViewModel() {
                 )
                 replaceTopicInLists(updated)
             } catch (_: Exception) {
-                actionMessage = if (!isLoggedIn) "Войдите через VK ID, чтобы оценивать" else "Ошибка оценки"
+                actionMessage = if (!isLoggedIn) "Войдите по Cookie в профиле, чтобы оценивать" else "Ошибка оценки"
             }
         }
     }
@@ -274,7 +587,7 @@ class OtvetViewModel : ViewModel() {
                 actionMessage = if (newValue) "Добавлено в закладки" else "Убрано из закладок"
                 loadProfileTabs()
             } catch (_: Exception) {
-                actionMessage = if (!isLoggedIn) "Войдите через VK ID для закладок" else "Ошибка закладки"
+                actionMessage = if (!isLoggedIn) "Войдите по Cookie для закладок" else "Ошибка закладки"
             }
         }
     }
@@ -293,7 +606,7 @@ class OtvetViewModel : ViewModel() {
                 )
                 currentQuestion?.id?.let { openQuestion(it) }
             } catch (_: Exception) {
-                actionMessage = if (!isLoggedIn) "Войдите через VK ID, чтобы оценивать" else "Ошибка оценки ответа"
+                actionMessage = if (!isLoggedIn) "Войдите по Cookie, чтобы оценивать" else "Ошибка оценки ответа"
             }
         }
     }
@@ -319,7 +632,6 @@ class OtvetViewModel : ViewModel() {
         if (text.isBlank()) return
         viewModelScope.launch {
             try {
-                SessionManager.syncCookiesFromWebView()
                 val req = PostAnswerRequest(
                     content = ContentParser.buildTipTapDoc(text),
                     topicId = qId,
@@ -348,7 +660,7 @@ class OtvetViewModel : ViewModel() {
                     actionMessage = "Ответ опубликован"
                 } else {
                     val errBody = response.errorBody()?.string()?.take(160).orEmpty()
-                    actionMessage = "Ошибка (${response.code()}): ${errBody.ifBlank { "перезайдите в VK ID" }}"
+                    actionMessage = "Ошибка (${response.code()}): ${errBody.ifBlank { "обновите Cookie в профиле" }}"
                 }
             } catch (e: Exception) {
                 actionMessage = "Ошибка сети: ${e.localizedMessage ?: "проверьте интернет"}"
@@ -376,17 +688,6 @@ class OtvetViewModel : ViewModel() {
         }
     }
 
-    fun loadSpaces() {
-        viewModelScope.launch {
-            try {
-                val resp = ApiClient.api.getSpaces()
-                spaces.clear()
-                spaces.addAll(resp.result.orEmpty())
-            } catch (_: Exception) {
-            }
-        }
-    }
-
     fun createQuestion(
         title: String,
         body: String,
@@ -398,7 +699,6 @@ class OtvetViewModel : ViewModel() {
         isPublishing = true
         viewModelScope.launch {
             try {
-                SessionManager.syncCookiesFromWebView()
                 val tagList = tagsRaw.split(",", " ", "#")
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
@@ -434,7 +734,7 @@ class OtvetViewModel : ViewModel() {
                     }
                 } else {
                     val errBody = response.errorBody()?.string()?.take(160).orEmpty()
-                    actionMessage = "Ошибка (${response.code()}): ${errBody.ifBlank { "перезайдите в VK ID" }}"
+                    actionMessage = "Ошибка (${response.code()}): ${errBody.ifBlank { "обновите Cookie в профиле" }}"
                 }
             } catch (e: Exception) {
                 actionMessage = "Ошибка публикации: ${e.localizedMessage}"
@@ -447,6 +747,10 @@ class OtvetViewModel : ViewModel() {
     private fun replaceTopicInLists(updated: TopicItem) {
         val idx = feedItems.indexOfFirst { it.id == updated.id }
         if (idx >= 0) feedItems[idx] = updated
+        val mIdx = myFeedItems.indexOfFirst { it.id == updated.id }
+        if (mIdx >= 0) myFeedItems[mIdx] = updated
+        val spIdx = spaceFeedItems.indexOfFirst { it.id == updated.id }
+        if (spIdx >= 0) spaceFeedItems[spIdx] = updated
         val sIdx = searchResults.indexOfFirst { it.id == updated.id }
         if (sIdx >= 0) searchResults[sIdx] = updated
         if (currentQuestion?.id == updated.id) currentQuestion = updated

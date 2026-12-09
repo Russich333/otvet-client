@@ -1,6 +1,5 @@
 package ru.otvet.client.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import ru.otvet.client.data.model.SpaceItem
 import ru.otvet.client.ui.components.QuestionCard
 import ru.otvet.client.ui.theme.*
 import ru.otvet.client.viewmodel.OtvetViewModel
@@ -25,9 +25,11 @@ import ru.otvet.client.viewmodel.OtvetViewModel
 fun SearchScreen(
     viewModel: OtvetViewModel,
     onBack: () -> Unit,
-    onOpenQuestion: (Long) -> Unit
+    onOpenQuestion: (Long) -> Unit,
+    onOpenSpace: (SpaceItem) -> Unit
 ) {
     var query by remember { mutableStateOf(viewModel.searchQuery) }
+    val visibleResults = viewModel.searchResults.filterNot { viewModel.isAuthorBlocked(it.author) }
 
     Scaffold(
         containerColor = BgDark,
@@ -55,12 +57,12 @@ fun SearchScreen(
                         keyboardActions = KeyboardActions(onSearch = { viewModel.search(query) }),
                         trailingIcon = {
                             IconButton(onClick = { viewModel.search(query) }) {
-                                Icon(Icons.Rounded.Search, contentDescription = "Найти", tint = AccentBlue)
+                                Icon(Icons.Rounded.Search, contentDescription = "Найти", tint = AccentBlueBright)
                             }
                         },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = AccentBlue,
-                            unfocusedBorderColor = DividerDark,
+                            unfocusedBorderColor = CardBorder,
                             focusedTextColor = TextPrimary,
                             unfocusedTextColor = TextPrimary,
                             focusedContainerColor = CardDark,
@@ -78,23 +80,27 @@ fun SearchScreen(
                     .padding(padding),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = AccentBlue)
+                CircularProgressIndicator(color = AccentBlueBright)
             }
         } else {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
+                    .padding(padding),
+                contentPadding = PaddingValues(vertical = 6.dp)
             ) {
-                items(viewModel.searchResults, key = { it.id }) { topic ->
+                items(visibleResults, key = { it.id }) { topic ->
                     QuestionCard(
                         topic = topic,
                         isCompact = viewModel.isCompactMode,
+                        resolvedSpace = viewModel.resolveSpace(topic.spaces?.firstOrNull()),
                         modifier = Modifier.animateItem(),
                         onClick = { onOpenQuestion(topic.id) },
+                        onSpaceClick = { sp -> onOpenSpace(sp) },
                         onUpvote = { viewModel.reactToTopic(topic, 1) },
                         onDownvote = { viewModel.reactToTopic(topic, 2) },
-                        onBookmark = { viewModel.toggleBookmark(topic) }
+                        onBookmark = { viewModel.toggleBookmark(topic) },
+                        onBlockAuthor = { viewModel.blockAuthor(topic.author) }
                     )
                 }
             }

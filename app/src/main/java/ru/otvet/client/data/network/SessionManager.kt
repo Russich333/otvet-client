@@ -8,6 +8,8 @@ import java.util.UUID
 object SessionManager {
     private const val PREFS_NAME = "otvet_session_prefs"
     private const val KEY_COOKIE = "cookie_header"
+    private const val KEY_AUTH = "auth_header"
+    private const val KEY_UA = "user_agent_header"
     private const val KEY_USER_ID = "user_id"
     private const val KEY_USERNAME = "username"
     private const val KEY_NICK = "nick"
@@ -15,6 +17,9 @@ object SessionManager {
     private const val KEY_LEVEL = "user_level"
     private const val KEY_COMPACT_MODE = "compact_mode"
     private const val KEY_LVID = "mt_lvid"
+
+    private const val DEFAULT_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     private lateinit var prefs: SharedPreferences
 
@@ -26,59 +31,123 @@ object SessionManager {
         }
     }
 
-    fun getLvid(): String = prefs.getString(KEY_LVID, "14f9c113c3a2d58bc299b15e7fed1875") ?: "14f9c113c3a2d58bc299b15e7fed1875"
+    fun getLvid(): String =
+        prefs.getString(KEY_LVID, "14f9c113c3a2d58bc299b15e7fed1875")
+            ?: "14f9c113c3a2d58bc299b15e7fed1875"
 
+    fun getAuthorization(): String = prefs.getString(KEY_AUTH, "") ?: ""
+
+    fun getUserAgent(): String =
+        prefs.getString(KEY_UA, DEFAULT_UA)?.takeIf { it.isNotBlank() } ?: DEFAULT_UA
+
+    // Отключено: старые куки из WebView больше не перезаписывают ручную сессию
     fun syncCookiesFromWebView(): String {
-        val cookieMap = linkedMapOf<String, String>()
-        val saved = prefs.getString(KEY_COOKIE, "").orEmpty()
-        parseCookieString(saved, cookieMap)
-
-        val urls = listOf(
-            "https://otvet.mail.ru",
-            "https://otvet.mail.ru/",
-            "https://mail.ru",
-            "https://auth.mail.ru"
-        )
-        for (url in urls) {
-            val raw = try {
-                CookieManager.getInstance().getCookie(url)
-            } catch (_: Exception) {
-                null
-            }
-            if (!raw.isNullOrBlank()) {
-                parseCookieString(raw, cookieMap)
-            }
-        }
-
-        val merged = cookieMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
-        if (merged.isNotBlank()) {
-            prefs.edit().putString(KEY_COOKIE, merged).apply()
-        }
-        return merged
+        return getCookie()
     }
 
-    private fun parseCookieString(raw: String, out: MutableMap<String, String>) {
-        raw.split(";").forEach { part ->
-            val idx = part.indexOf('=')
-            if (idx > 0) {
-                val k = part.substring(0, idx).trim()
-                val v = part.substring(idx + 1).trim()
-                if (k.isNotEmpty() && v.isNotEmpty()) {
-                    out[k] = v
+    fun saveManualSession(rawInput: String, username: String) {
+        try {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) {
+        }
+
+        val trimmed = rawInput.trim()
+        var extractedCookie = ""
+        var extractedAuth = ""
+        var extractedLvid = ""
+        var extractedUa = ""
+
+        if (trimmed.startsWith("curl ", ignoreCase = true) || trimmed.startsWith("curl\t", ignoreCase = true)) {
+            val normalized = trimmed
+                .replace("\r\n", "\n")
+                .replace("\r", "\n")
+                .replace("^\n", " ")
+                .replace("\\\n", " ")
+                .replace("\n", " ")
+
+            val isCmd = !normalized.contains(" -H '") && !normalized.contains(" -b '") &&
+                (normalized.contains(" -H \"") || normalized.contains(" -b \""))
+
+            val unescaped = if (isCmd) {
+                normalized.replace("^\"", "\"").replace("^&", "&").replace("^%", "%").replace("^|", "|").replace("^^", "^")
+            } else {
+                normalized
+            }
+
+            val cookieRegex = if (isCmd) {
+                Regex("(?:^|\\s)(?:-b|--cookie)\\s+\"([^\"]+)\"")
+            } else {
+                Regex("(?:^|\\s)(?:-b|--cookie)\\s+'([^']+)'")
+            }
+            cookieRegex.find(unescaped)?.let { m ->
+                extractedCookie = m.groupValues[1]
+            }
+
+            val headerRegex = if (isCmd) {
+                Regex("(?:^|\\s)(?:-H|--header)\\s+\"([^\"]+)\"")
+            } else {
+                Regex("(?:^|\\s)(?:-H|--header)\\s+'([^']+)'")
+            }
+            headerRegex.findAll(unescaped).forEach { m ->
+                val headerLine = m.groupValues[1]
+                val colon = headerLine.indexOf(':')
+                if (colon > 0) {
+                    val name = headerLine.substring(0, colon).trim().lowercase()
+                    val value = headerLine.substring(colon + 1).trim()
+                    when (name) {
+                        "cookie" -> if (value.isNotBlank()) extractedCookie = value
+                        "authorization" -> if (value.isNotBlank()) extractedAuth = value
+                        "mt-lvid" -> if (value.isNotBlank()) extractedLvid = value
+                        "user-agent" -> if (value.isNotBlank()) extractedUa = value
+                    }
                 }
             }
+        } else {
+            var cleaned = trimmed
+                .replace("\r", " ")
+                .replace("\n", " ")
+                .trim()
+            if (cleaned.startsWith("cookie:", ignoreCase = true)) {
+                cleaned = cleaned.substring(7).trim()
+            } else if (cleaned.startsWith("cookie", ignoreCase = true) && cleaned.length > 6 && cleaned[6].isWhitespace()) {
+                cleaned = cleaned.substring(6).trim()
+            }
+            extractedCookie = cleaned
+        }
+
+        val cookiePairs = extractedCookie.split(";")
+            .map { it.trim() }
+            .filter { it.contains("=") && !it.startsWith("_ga") && !it.startsWith("_ym") }
+
+        val finalCookie = cookiePairs.joinToString("; ").ifBlank { extractedCookie.trim() }
+
+        if (extractedLvid.isBlank()) {
+            cookiePairs.firstOrNull { it.startsWith("tmr_lvid=") }?.let {
+                extractedLvid = it.substringAfter("=").trim()
+            }
+        }
+
+        val ed = prefs.edit()
+            .putString(KEY_COOKIE, finalCookie)
+            .putString(KEY_AUTH, extractedAuth)
+        if (extractedLvid.isNotBlank()) ed.putString(KEY_LVID, extractedLvid)
+        if (extractedUa.isNotBlank()) ed.putString(KEY_UA, extractedUa)
+        ed.apply()
+
+        if (username.isNotBlank()) {
+            saveUserInfo(username = username.removePrefix("@").trim())
         }
     }
 
     fun getCookie(): String {
-        val merged = syncCookiesFromWebView()
-        return merged.ifBlank { prefs.getString(KEY_COOKIE, "") ?: "" }
+        return prefs.getString(KEY_COOKIE, "") ?: ""
     }
 
     fun isLoggedIn(): Boolean {
         if (getUserId() > 0 || getUsername().isNotBlank()) return true
         val cookie = getCookie()
-        return cookie.contains("Mpop=") || cookie.contains("sdc=") || cookie.contains("t=") || cookie.contains("vk")
+        return cookie.contains("Mpop=") || cookie.contains("sdc=") || cookie.contains("t=")
     }
 
     fun saveUserInfo(
@@ -112,6 +181,8 @@ object SessionManager {
     fun clearSession() {
         prefs.edit()
             .remove(KEY_COOKIE)
+            .remove(KEY_AUTH)
+            .remove(KEY_UA)
             .remove(KEY_USER_ID)
             .remove(KEY_USERNAME)
             .remove(KEY_NICK)

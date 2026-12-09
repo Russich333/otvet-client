@@ -1,5 +1,6 @@
 package ru.otvet.client.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,6 +17,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.otvet.client.data.model.SpaceItem
+import ru.otvet.client.ui.components.SpaceIcon
 import ru.otvet.client.ui.theme.*
 import ru.otvet.client.viewmodel.OtvetViewModel
 
@@ -30,47 +33,54 @@ fun CreateQuestionScreen(
     var selectedSpaceId by remember { mutableIntStateOf(1) }
     var spaceMenuExpanded by remember { mutableStateOf(false) }
 
-    val selectedSpaceName = viewModel.spaces.firstOrNull { it.id == selectedSpaceId }?.title
-        ?: "А сейчас что-то совсем другое"
+    val selectedSpace = viewModel.spaces.firstOrNull { it.id == selectedSpaceId }
+        ?: SpaceItem(id = 1, title = "А сейчас что-то совсем другое")
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(BgDark)
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(14.dp)
     ) {
         Text(
             text = "Создать вопрос",
             color = TextPrimary,
-            fontSize = 22.sp,
+            fontSize = 21.sp,
             fontWeight = FontWeight.Bold
         )
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text("Пространство", color = TextSecondary, fontSize = 13.sp)
         Spacer(modifier = Modifier.height(6.dp))
         Box {
-            Row(
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = CardDark,
+                border = BorderStroke(0.75.dp, CardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(CardDark)
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable { spaceMenuExpanded = true }
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = selectedSpaceName,
-                    color = TextPrimary,
-                    fontSize = 14.sp,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = TextSecondary
-                )
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SpaceIcon(space = selectedSpace, size = 24.dp, cornerRadius = 6.dp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = selectedSpace.title,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = TextSecondary
+                    )
+                }
             }
             DropdownMenu(
                 expanded = spaceMenuExpanded,
@@ -78,10 +88,11 @@ fun CreateQuestionScreen(
                 containerColor = SurfaceElevated
             ) {
                 val list = viewModel.spaces.ifEmpty {
-                    listOf(ru.otvet.client.data.model.SpaceItem(1, "А сейчас что-то совсем другое"))
+                    listOf(SpaceItem(id = 1, title = "А сейчас что-то совсем другое"))
                 }
                 list.forEach { sp ->
                     DropdownMenuItem(
+                        leadingIcon = { SpaceIcon(space = sp, size = 22.dp, cornerRadius = 6.dp) },
                         text = { Text(sp.title, color = TextPrimary) },
                         onClick = {
                             selectedSpaceId = sp.id
@@ -99,10 +110,10 @@ fun CreateQuestionScreen(
             onValueChange = { title = it },
             label = { Text("Заголовок вопроса", color = TextSecondary) },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = AccentBlue,
-                unfocusedBorderColor = DividerDark,
+                unfocusedBorderColor = CardBorder,
                 focusedTextColor = TextPrimary,
                 unfocusedTextColor = TextPrimary,
                 focusedContainerColor = CardDark,
@@ -119,11 +130,11 @@ fun CreateQuestionScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 120.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             maxLines = 8,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = AccentBlue,
-                unfocusedBorderColor = DividerDark,
+                unfocusedBorderColor = CardBorder,
                 focusedTextColor = TextPrimary,
                 unfocusedTextColor = TextPrimary,
                 focusedContainerColor = CardDark,
@@ -138,11 +149,11 @@ fun CreateQuestionScreen(
             onValueChange = { tags = it },
             label = { Text("Теги через пробел (например: психология кино)", color = TextSecondary) },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = AccentBlue,
-                unfocusedBorderColor = DividerDark,
+                unfocusedBorderColor = CardBorder,
                 focusedTextColor = TextPrimary,
                 unfocusedTextColor = TextPrimary,
                 focusedContainerColor = CardDark,

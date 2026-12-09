@@ -1,9 +1,8 @@
 package ru.otvet.client.ui.screens
 
-import android.annotation.SuppressLint
-import android.webkit.CookieManager
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,6 +12,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,25 +21,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
-import org.json.JSONObject
+import ru.otvet.client.data.model.SpaceItem
 import ru.otvet.client.data.network.SessionManager
 import ru.otvet.client.data.parser.ContentParser
+import ru.otvet.client.ui.components.KarmaPill
 import ru.otvet.client.ui.components.QuestionCard
+import ru.otvet.client.ui.components.RankPill
 import ru.otvet.client.ui.theme.*
 import ru.otvet.client.viewmodel.OtvetViewModel
 
 @Composable
 fun ProfileScreen(
     viewModel: OtvetViewModel,
-    onOpenQuestion: (Long) -> Unit
+    onOpenQuestion: (Long) -> Unit,
+    onOpenSpace: (SpaceItem) -> Unit,
+    onOpenBlacklist: () -> Unit
 ) {
-    var showWebViewAuth by remember { mutableStateOf(false) }
+    var showCookieAuth by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -47,13 +52,13 @@ fun ProfileScreen(
         }
     }
 
-    if (showWebViewAuth) {
-        VkIdAuthWebView(
+    if (showCookieAuth) {
+        CookieAuthScreen(
             onAuthDetected = { uid, uname, avatar, nick ->
-                showWebViewAuth = false
+                showCookieAuth = false
                 viewModel.onWebAuthCompleted(uid, uname, avatar, nick)
             },
-            onCancel = { showWebViewAuth = false }
+            onCancel = { showCookieAuth = false }
         )
         return
     }
@@ -75,9 +80,10 @@ fun ProfileScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = CardDark)
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                border = BorderStroke(0.75.dp, CardBorder)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -120,30 +126,6 @@ fun ProfileScreen(
                                     fontSize = 13.sp
                                 )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = AccentBlue.copy(alpha = 0.2f)
-                                ) {
-                                    Text(
-                                        text = profile?.rankTitle() ?: "Уровень ${SessionManager.getLevel()}",
-                                        color = AccentBlue,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                                viewModel.karma?.let { k ->
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Карма: ${k.totalScore}",
-                                        color = UpvoteGreen,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
                         }
 
                         if (viewModel.isLoggedIn) {
@@ -155,6 +137,19 @@ fun ProfileScreen(
                                 )
                             }
                         }
+                    }
+
+                    // Original Rank & Rainbow Karma pills (photo 3)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        RankPill(
+                            rankTitle = profile?.rankTitle() ?: "Ученик",
+                            level = profile?.level ?: SessionManager.getLevel()
+                        )
+                        KarmaPill(score = viewModel.karma?.totalScore ?: 0)
                     }
 
                     val bio = profile?.bio?.trim().orEmpty()
@@ -172,7 +167,7 @@ fun ProfileScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(SurfaceElevated)
                                 .padding(vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly
@@ -201,11 +196,12 @@ fun ProfileScreen(
                     if (viewModel.isLoggedIn) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
-                                onClick = { showWebViewAuth = true },
+                                onClick = { showCookieAuth = true },
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, CardBorder)
                             ) {
-                                Text("Обновить VK ID", color = AccentBlue, fontSize = 13.sp)
+                                Text("Обновить Cookie", color = AccentBlueBright, fontSize = 13.sp)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -218,47 +214,86 @@ fun ProfileScreen(
                                     viewModel.refreshProfile()
                                 },
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, CardBorder)
                             ) {
                                 Text("Выйти", color = DownvoteRed, fontSize = 13.sp)
                             }
                         }
                     } else {
                         Button(
-                            onClick = { showWebViewAuth = true },
+                            onClick = { showCookieAuth = true },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
                         ) {
-                            Text("Войти через VK ID", fontWeight = FontWeight.SemiBold)
+                            Text("Войти по Cookie / cURL", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
         }
 
+        // Settings & Blacklist island
         item {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = CardDark)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                border = BorderStroke(0.75.dp, CardBorder)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Компактная лента", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text("Скрывать описания и фото в ленте", color = TextSecondary, fontSize = 12.sp)
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Компактная лента", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text("Скрывать описания и фото в ленте", color = TextSecondary, fontSize = 12.sp)
+                        }
+                        Switch(
+                            checked = viewModel.isCompactMode,
+                            onCheckedChange = { viewModel.toggleCompactMode() }
+                        )
                     }
-                    Switch(
-                        checked = viewModel.isCompactMode,
-                        onCheckedChange = { viewModel.toggleCompactMode() }
-                    )
+                    HorizontalDivider(color = CardBorder)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenBlacklist() }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Block,
+                            contentDescription = null,
+                            tint = DownvoteRed,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Чёрный список (${viewModel.blockedUsers.size})",
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Скрытие вопросов, спойлер ответов, экспорт/импорт",
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = TextSecondary
+                        )
+                    }
                 }
             }
         }
@@ -269,9 +304,9 @@ fun ProfileScreen(
                 ScrollableTabRow(
                     selectedTabIndex = selectedTab,
                     containerColor = BgDark,
-                    contentColor = AccentBlue,
+                    contentColor = AccentBlueBright,
                     edgePadding = 12.dp,
-                    divider = { HorizontalDivider(color = DividerDark) }
+                    divider = { HorizontalDivider(color = CardBorder) }
                 ) {
                     tabs.forEachIndexed { index, title ->
                         Tab(
@@ -280,7 +315,7 @@ fun ProfileScreen(
                             text = {
                                 Text(
                                     text = title,
-                                    color = if (selectedTab == index) AccentBlue else TextSecondary,
+                                    color = if (selectedTab == index) AccentBlueBright else TextSecondary,
                                     fontWeight = if (selectedTab == index) FontWeight.SemiBold else FontWeight.Normal,
                                     fontSize = 14.sp
                                 )
@@ -299,7 +334,7 @@ fun ProfileScreen(
                             .padding(24.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(color = AccentBlue)
+                        CircularProgressIndicator(color = AccentBlueBright)
                     }
                 }
             } else {
@@ -312,8 +347,10 @@ fun ProfileScreen(
                                 QuestionCard(
                                     topic = topic,
                                     isCompact = viewModel.isCompactMode,
+                                    resolvedSpace = viewModel.resolveSpace(topic.spaces?.firstOrNull()),
                                     modifier = Modifier.animateItem(),
                                     onClick = { onOpenQuestion(topic.id) },
+                                    onSpaceClick = { sp -> onOpenSpace(sp) },
                                     onUpvote = { viewModel.reactToTopic(topic, 1) },
                                     onDownvote = { viewModel.reactToTopic(topic, 2) },
                                     onBookmark = { viewModel.toggleBookmark(topic) }
@@ -331,10 +368,11 @@ fun ProfileScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 10.dp, vertical = 5.dp)
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(16.dp))
                                         .clickable { onOpenQuestion(rep.topicId) },
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = CardDefaults.cardColors(containerColor = CardDark)
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = CardDark),
+                                    border = BorderStroke(0.75.dp, CardBorder)
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp)) {
                                         Text(
@@ -371,11 +409,14 @@ fun ProfileScreen(
                                 QuestionCard(
                                     topic = topic,
                                     isCompact = viewModel.isCompactMode,
+                                    resolvedSpace = viewModel.resolveSpace(topic.spaces?.firstOrNull()),
                                     modifier = Modifier.animateItem(),
                                     onClick = { onOpenQuestion(topic.id) },
+                                    onSpaceClick = { sp -> onOpenSpace(sp) },
                                     onUpvote = { viewModel.reactToTopic(topic, 1) },
                                     onDownvote = { viewModel.reactToTopic(topic, 2) },
-                                    onBookmark = { viewModel.toggleBookmark(topic) }
+                                    onBookmark = { viewModel.toggleBookmark(topic) },
+                                    onBlockAuthor = { viewModel.blockAuthor(topic.author) }
                                 )
                             }
                         }
@@ -406,40 +447,22 @@ private fun EmptyProfileHint(text: String) {
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun VkIdAuthWebView(
+private fun CookieAuthScreen(
     onAuthDetected: (Long, String, String, String) -> Unit,
     onCancel: () -> Unit
 ) {
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val context = LocalContext.current
+    var cookieInput by remember { mutableStateOf("") }
+    var usernameInput by remember { mutableStateOf(SessionManager.getUsername()) }
 
-    fun extractUserFromWebView(wv: WebView?, forceClose: Boolean) {
-        SessionManager.syncCookiesFromWebView()
-        if (wv == null) {
-            if (forceClose) onAuthDetected(0L, "", "", "")
-            return
-        }
-        val js = '(function(){try{var dump=JSON.stringify(localStorage)+" "+document.documentElement.innerHTML;var uMatch=dump.match(/"username"\\s*:\\s*"([a-zA-Z0-9_.-]+)"/);var idMatch=dump.match(/"user_id"\\s*:\\s*(\\d{5,})/)||dump.match(/"id"\\s*:\\s*(\\d{6,})/);var nickMatch=dump.match(/"nick"\\s*:\\s*"([^"]+)"/);var avMatch=dump.match(/"avatar"\\s*:\\s*"([^"]+)"/);return JSON.stringify({username:uMatch?uMatch[1]:"",id:idMatch?Number(idMatch[1]):0,nick:nickMatch?nickMatch[1]:"",avatar:avMatch?avMatch[1]:""});}catch(e){return "{}";}})();'
-
-        wv.evaluateJavascript(js) { rawJson ->
-            try {
-                val cleaned = rawJson
-                    ?.removeSurrounding("\"")
-                    ?.replace("\\\"", "\"")
-                    ?.replace("\\\\", "\\")
-                    ?: "{}"
-                val obj = JSONObject(cleaned)
-                val uid = obj.optLong("id", 0L)
-                val uname = obj.optString("username", "")
-                val nick = obj.optString("nick", "")
-                val avatar = obj.optString("avatar", "")
-
-                if (uid > 0 || uname.isNotBlank() || forceClose) {
-                    onAuthDetected(uid, uname, avatar, nick)
-                }
-            } catch (_: Exception) {
-                if (forceClose) onAuthDetected(0L, "", "", "")
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (text.isNotBlank()) {
+                cookieInput = text
             }
         }
     }
@@ -448,53 +471,96 @@ private fun VkIdAuthWebView(
         modifier = Modifier
             .fillMaxSize()
             .background(BgDark)
+            .padding(16.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(CardDark)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Text(
+            text = "Вход по Cookie / cURL",
+            color = TextPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Скопируй запрос как cURL (bash) в DevTools, сохрани в cookie.txt и выбери файл кнопкой ниже.",
+            color = TextSecondary,
+            fontSize = 13.sp
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+
+        OutlinedTextField(
+            value = usernameInput,
+            onValueChange = { usernameInput = it },
+            label = { Text("Username (например, garlic_3502)", color = TextSecondary) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = AccentBlue,
+                unfocusedBorderColor = CardBorder,
+                focusedTextColor = TextPrimary,
+                unfocusedTextColor = TextPrimary,
+                focusedContainerColor = CardDark,
+                unfocusedContainerColor = CardDark
+            )
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        OutlinedButton(
+            onClick = { filePicker.launch(arrayOf("text/plain", "*/*")) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, AccentBlue.copy(alpha = 0.5f))
         ) {
             Text(
-                text = "Вход через VK ID",
-                color = TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
+                text = if (cookieInput.isBlank()) "Выбрать файл cookie.txt" else "Файл загружен (${cookieInput.length} симв.)",
+                color = AccentBlueBright
             )
-            TextButton(onClick = onCancel) {
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = cookieInput,
+            onValueChange = { cookieInput = it },
+            label = { Text("Или вставь строку Cookie / cURL", color = TextSecondary) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(130.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = AccentBlue,
+                unfocusedBorderColor = CardBorder,
+                focusedTextColor = TextPrimary,
+                unfocusedTextColor = TextPrimary,
+                focusedContainerColor = CardDark,
+                unfocusedContainerColor = CardDark
+            )
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = onCancel,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, CardBorder)
+            ) {
                 Text("Отмена", color = TextSecondary)
             }
             Button(
-                onClick = { extractUserFromWebView(webViewRef, forceClose = true) },
+                onClick = {
+                    SessionManager.saveManualSession(cookieInput, usernameInput)
+                    onAuthDetected(0L, usernameInput.removePrefix("@").trim(), "", "")
+                },
+                enabled = cookieInput.isNotBlank(),
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
             ) {
-                Text("Готово")
+                Text("Войти", fontWeight = FontWeight.SemiBold)
             }
         }
-
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                WebView(context).apply {
-                    webViewRef = this
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    CookieManager.getInstance().setAcceptCookie(true)
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            super.onPageFinished(view, url)
-                            SessionManager.syncCookiesFromWebView()
-                            if (url != null && url.startsWith("https://otvet.mail.ru")) {
-                                extractUserFromWebView(view, forceClose = false)
-                            }
-                        }
-                    }
-                    loadUrl("https://otvet.mail.ru/")
-                }
-            }
-        )
     }
 }

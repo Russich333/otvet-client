@@ -1,5 +1,6 @@
 package ru.otvet.client.data.network
 
+import com.google.gson.JsonElement
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import retrofit2.Response
@@ -25,6 +26,25 @@ interface OtvetApiService {
         @Query("storage") storage: String = "main",
         @Query("sort") sort: String = "id",
         @Query("rank") rank: Int = 0
+    ): FeedResponse
+
+    @GET("api/topic/feed")
+    suspend fun getSpaceFeed(
+        @Query("limit") limit: Int = 20,
+        @Query("pos") pos: Long = 0,
+        @Query("dir") dir: Int = 0,
+        @Query("storage") storage: String,
+        @Query("sort") sort: String = "id",
+        @Query("space") space: String
+    ): FeedResponse
+
+    @GET("api/topic/feed")
+    suspend fun getSubscriptionsFeed(
+        @Query("limit") limit: Int = 20,
+        @Query("pos") pos: Long = 0,
+        @Query("dir") dir: Int = 0,
+        @Query("storage") storage: String = "subscriptions",
+        @Query("sort") sort: String = "id"
     ): FeedResponse
 
     @GET("api/feeds/feed/recommendations")
@@ -103,6 +123,21 @@ interface OtvetApiService {
     @GET("api/notificator/notifications/unread")
     suspend fun getUnreadNotifications(): UnreadResponse
 
+    @GET("api/notificator/notifications")
+    suspend fun getNotifications(
+        @Query("limit") limit: Int = 30,
+        @Query("offset") offset: Int = 0
+    ): Response<JsonElement>
+
+    @GET("api/notificator/notifications/list")
+    suspend fun getNotificationsFallback(
+        @Query("limit") limit: Int = 30,
+        @Query("offset") offset: Int = 0
+    ): Response<JsonElement>
+
+    @POST("api/notificator/notifications/read")
+    suspend fun markNotificationsRead(): Response<JsonElement>
+
     @GET("api/auth/users/{username}")
     suspend fun getUserProfile(
         @Path("username") username: String
@@ -154,13 +189,17 @@ object ApiClient {
 
     private val headerInterceptor = Interceptor { chain ->
         val cookie = SessionManager.getCookie()
+        val auth = SessionManager.getAuthorization()
         val reqBuilder = chain.request().newBuilder()
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+            .header("User-Agent", SessionManager.getUserAgent())
             .header("Referer", "https://otvet.mail.ru/")
             .header("Origin", "https://otvet.mail.ru")
-            .header("Accept", "application/json, text/plain, */*")
+            .header("Accept", "*/*")
             .header("mt-lvid", SessionManager.getLvid())
 
+        if (auth.isNotBlank()) {
+            reqBuilder.header("Authorization", auth)
+        }
         if (cookie.isNotBlank()) {
             reqBuilder.header("Cookie", cookie)
         }
@@ -171,6 +210,21 @@ object ApiClient {
         .addInterceptor(headerInterceptor)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    val imageOkHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            val cookie = SessionManager.getCookie()
+            val b = chain.request().newBuilder()
+                .header("User-Agent", SessionManager.getUserAgent())
+                .header("Referer", "https://otvet.mail.ru/")
+            if (cookie.isNotBlank()) {
+                b.header("Cookie", cookie)
+            }
+            chain.proceed(b.build())
+        }
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
     val api: OtvetApiService by lazy {

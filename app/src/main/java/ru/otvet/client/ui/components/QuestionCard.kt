@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import ru.otvet.client.data.model.SpaceItem
 import ru.otvet.client.data.model.TopicItem
 import ru.otvet.client.data.parser.ContentParser
 import ru.otvet.client.ui.theme.*
@@ -38,14 +41,19 @@ fun QuestionCard(
     topic: TopicItem,
     isCompact: Boolean,
     modifier: Modifier = Modifier,
+    resolvedSpace: SpaceItem? = topic.spaces?.firstOrNull(),
+    showSubscribeButton: Boolean = false,
     onClick: () -> Unit,
+    onSpaceClick: ((SpaceItem) -> Unit)? = null,
     onUpvote: () -> Unit,
     onDownvote: () -> Unit,
-    onBookmark: () -> Unit
+    onBookmark: () -> Unit,
+    onBlockAuthor: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val parsed = remember(topic.content) { ContentParser.parse(topic.content) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var subscribedLocal by remember(topic.id) { mutableStateOf(false) }
 
     val myReact = topic.myReaction()
     val upScale by animateFloatAsState(
@@ -64,7 +72,7 @@ fun QuestionCard(
         label = "bookmarkScale"
     )
     val bookmarkColor by animateColorAsState(
-        targetValue = if (topic.isSaved()) AccentBlue else TextSecondary,
+        targetValue = if (topic.isSaved()) AccentBlueBright else TextSecondary,
         label = "bookmarkColor"
     )
 
@@ -72,59 +80,128 @@ fun QuestionCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable { onClick() },
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = CardDark)
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = CardDark),
+        border = BorderStroke(0.75.dp, CardBorder)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp)
+                .padding(horizontal = 14.dp, vertical = 14.dp)
         ) {
+            // Header row matching original
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AsyncImage(
-                    model = topic.author?.resolvedAvatarUrl(),
-                    contentDescription = "Avatar",
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(SurfaceElevated),
-                    contentScale = ContentScale.Crop
-                )
+                val avatarUrl = topic.author?.resolvedAvatarUrl()
+                if (avatarUrl != null) {
+                    AsyncImage(
+                        model = avatarUrl,
+                        contentDescription = "Аватар",
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(SurfaceElevated),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF0A66C2)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = Color(0xFF0D141C),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
                 Spacer(modifier = Modifier.width(10.dp))
+
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = topic.author?.displayName() ?: "Аноним",
+                            text = topic.author?.displayName() ?: "anonymous",
                             color = TextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = ContentParser.formatRelativeTime(topic.createdAt),
                             color = TextSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
-                    val spaceTitle = topic.spaces?.firstOrNull()?.title
-                    if (!spaceTitle.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = spaceTitle,
-                            color = TextSecondary,
                             fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 1
+                        )
+                        if (topic.isEdited()) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Изменено",
+                                color = TextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    val displaySpace = resolvedSpace ?: topic.spaces?.firstOrNull()
+                    if (displaySpace != null && displaySpace.title.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(enabled = onSpaceClick != null) {
+                                    onSpaceClick?.invoke(displaySpace)
+                                }
+                        ) {
+                            SpaceIcon(
+                                space = displaySpace,
+                                size = 16.dp,
+                                cornerRadius = 4.dp
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = displaySpace.title,
+                                color = TextPrimary.copy(alpha = 0.85f),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                if (showSubscribeButton) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (subscribedLocal) SurfaceElevated else SubscribeBlue,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable { subscribedLocal = !subscribedLocal }
+                    ) {
+                        Text(
+                            text = if (subscribedLocal) "Вы подписаны" else "Подписаться",
+                            color = if (subscribedLocal) TextSecondary else Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
                 }
+
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },
@@ -143,6 +220,9 @@ fun QuestionCard(
                     ) {
                         DropdownMenuItem(
                             text = { Text("Поделиться ссылкой", color = TextPrimary) },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Share, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                            },
                             onClick = {
                                 menuExpanded = false
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -152,47 +232,62 @@ fun QuestionCard(
                                 context.startActivity(Intent.createChooser(sendIntent, null))
                             }
                         )
+                        if (onBlockAuthor != null && topic.author != null) {
+                            DropdownMenuItem(
+                                text = { Text("Заблокировать автора", color = DownvoteRed) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Block, contentDescription = null, tint = DownvoteRed, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onBlockAuthor()
+                                }
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
+            // Title centered like original screenshots 2 & 4 (left-aligned in compact mode)
             Text(
                 text = topic.title,
                 color = TextPrimary,
-                fontSize = if (isCompact) 16.sp else 19.sp,
+                fontSize = if (isCompact) 16.sp else 20.sp,
                 fontWeight = FontWeight.Bold,
-                lineHeight = if (isCompact) 21.sp else 25.sp,
-                textAlign = TextAlign.Start,
-                modifier = Modifier.fillMaxWidth()
+                lineHeight = if (isCompact) 21.sp else 26.sp,
+                textAlign = if (isCompact) TextAlign.Start else TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (isCompact) 0.dp else 4.dp)
             )
 
             if (!isCompact && parsed.text.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = parsed.text,
                     color = TextPrimary.copy(alpha = 0.9f),
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                     textAlign = TextAlign.Start,
-                    maxLines = 5,
+                    maxLines = if (showSubscribeButton) Int.MAX_VALUE else 5,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
             if (!isCompact && parsed.images.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(parsed.images) { imageUrl ->
                         AsyncImage(
                             model = imageUrl,
                             contentDescription = "Вложение",
                             modifier = Modifier
-                                .height(180.dp)
-                                .widthIn(min = 120.dp, max = 260.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .height(190.dp)
+                                .widthIn(min = 130.dp, max = 280.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(SurfaceElevated),
                             contentScale = ContentScale.Crop
                         )
@@ -202,19 +297,28 @@ fun QuestionCard(
 
             val tags = topic.tags.orEmpty().map { it.label() }.filter { it.isNotBlank() }
             if (tags.isNotEmpty() || topic.topicType == 2) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (topic.topicType == 2) {
-                        Text(
-                            text = "мнения",
-                            color = TagPurple,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lightbulb,
+                                contentDescription = null,
+                                tint = TagPurple,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "мнения",
+                                color = TagPurple,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                     tags.take(3).forEach { tag ->
                         Text(
@@ -228,22 +332,23 @@ fun QuestionCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
+            // Action bar matching screenshots 2 & 4
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onUpvote,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ArrowDropUp,
                         contentDescription = "Лайк",
                         tint = if (myReact == 1) UpvoteGreen else TextSecondary,
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(26.dp)
                             .scale(upScale)
                     )
                 }
@@ -252,30 +357,33 @@ fun QuestionCard(
                     color = when (myReact) {
                         1 -> UpvoteGreen
                         2, -1 -> DownvoteRed
-                        else -> TextSecondary
+                        else -> TextPrimary
                     },
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 )
                 IconButton(
                     onClick = onDownvote,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ArrowDropDown,
                         contentDescription = "Дизлайк",
                         tint = if (myReact == 2 || myReact == -1) DownvoteRed else TextSecondary,
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(26.dp)
                             .scale(downScale)
                     )
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(14.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { onClick() }
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onClick() }
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.ChatBubbleOutline,
@@ -286,28 +394,29 @@ fun QuestionCard(
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = topic.repliesCount.toString(),
-                        color = TextSecondary,
+                        color = TextPrimary.copy(alpha = 0.85f),
                         fontSize = 14.sp
                     )
                 }
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 IconButton(
                     onClick = {
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            putExtra(Intent.EXTRA_TEXT, "${topic.title}\nhttps://otvet.mail.ru/question/${topic.id}")
+                            putExtra(Intent.EXTRA_TEXT, "${topic.title}
+https://otvet.mail.ru/question/${topic.id}")
                             type = "text/plain"
                         }
                         context.startActivity(Intent.createChooser(sendIntent, null))
                     },
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Share,
                         contentDescription = "Поделиться",
                         tint = TextSecondary,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
@@ -315,7 +424,7 @@ fun QuestionCard(
 
                 IconButton(
                     onClick = onBookmark,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = if (topic.isSaved()) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,

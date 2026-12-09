@@ -85,6 +85,7 @@ object ContentParser {
         val trimmed = src.trim()
         return when {
             trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+            trimmed.startsWith("//") -> "https:$trimmed"
             trimmed.startsWith("/") -> "https://otvet.mail.ru$trimmed"
             else -> "https://otvet.mail.ru/api/pictures/images/$trimmed"
         }
@@ -124,9 +125,9 @@ object ContentParser {
             val seconds = diff.seconds
             when {
                 seconds < 60 -> "только что"
-                seconds < 3600 -> "${seconds / 60} мин назад"
-                seconds < 86400 -> "${seconds / 3600} ч назад"
-                seconds < 86400 * 7 -> "${seconds / 86400} дн назад"
+                seconds < 3600 -> "${seconds / 60}мин"
+                seconds < 86400 -> "${seconds / 3600}ч"
+                seconds < 86400 * 7 -> "${seconds / 86400}дн"
                 else -> isoDate.take(10)
             }
         } catch (_: Exception) {
