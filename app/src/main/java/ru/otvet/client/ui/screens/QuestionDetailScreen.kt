@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.automirrored.rounded.SubdirectoryArrowRight
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -920,7 +919,7 @@ private fun SingleReplyCard(
                         if (replyingToAuthor != null) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.SubdirectoryArrowRight,
+                                imageVector = Icons.AutoMirrored.Rounded.Reply,
                                 contentDescription = null,
                                 tint = AccentBlueBright,
                                 modifier = Modifier.size(13.dp)
