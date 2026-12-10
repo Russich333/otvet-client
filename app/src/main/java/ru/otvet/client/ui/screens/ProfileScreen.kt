@@ -33,6 +33,7 @@ import ru.otvet.client.data.parser.ContentParser
 import ru.otvet.client.ui.components.KarmaPill
 import ru.otvet.client.ui.components.QuestionCard
 import ru.otvet.client.ui.components.RankPill
+import ru.otvet.client.ui.components.VkIdWebLoginScreen
 import ru.otvet.client.ui.theme.*
 import ru.otvet.client.viewmodel.OtvetViewModel
 
@@ -45,12 +46,24 @@ fun ProfileScreen(
     onOpenUserProfile: (String) -> Unit
 ) {
     var showCookieAuth by remember { mutableStateOf(false) }
+    var showVkWebLogin by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         if (viewModel.isLoggedIn) {
             viewModel.refreshProfile()
         }
+    }
+
+    if (showVkWebLogin) {
+        VkIdWebLoginScreen(
+            onSuccess = { uid, uname, avatar, nick ->
+                showVkWebLogin = false
+                viewModel.onWebAuthCompleted(uid, uname, avatar, nick)
+            },
+            onCancel = { showVkWebLogin = false }
+        )
+        return
     }
 
     if (showCookieAuth) {
@@ -217,40 +230,68 @@ fun ProfileScreen(
                     }
 
                     if (viewModel.isLoggedIn) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { showCookieAuth = true },
-                                modifier = Modifier.weight(1f),
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { showVkWebLogin = true },
+                                modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, CardBorder)
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
                             ) {
-                                Text("Обновить Cookie", color = AccentBlueBright, fontSize = 13.sp)
+                                Text(
+                                    text = if (SessionManager.isWebViewAuthEnabled()) {
+                                        "Обновить вход через VK ID (Авто)"
+                                    } else {
+                                        "Перейти на авто-вход VK ID"
+                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    SessionManager.clearSession()
-                                    viewModel.userProfile = null
-                                    viewModel.karma = null
-                                    viewModel.myTopics.clear()
-                                    viewModel.myReplies.clear()
-                                    viewModel.myBookmarks.clear()
-                                    viewModel.refreshProfile()
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, CardBorder)
-                            ) {
-                                Text("Выйти", color = DownvoteRed, fontSize = 13.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { showCookieAuth = true },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, CardBorder)
+                                ) {
+                                    Text("Вставить cURL", color = AccentBlueBright, fontSize = 13.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        SessionManager.clearSession()
+                                        viewModel.userProfile = null
+                                        viewModel.karma = null
+                                        viewModel.myTopics.clear()
+                                        viewModel.myReplies.clear()
+                                        viewModel.myBookmarks.clear()
+                                        viewModel.refreshProfile()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, CardBorder)
+                                ) {
+                                    Text("Выйти", color = DownvoteRed, fontSize = 13.sp)
+                                }
                             }
                         }
                     } else {
-                        Button(
-                            onClick = { showCookieAuth = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
-                        ) {
-                            Text("Войти по Cookie / cURL", fontWeight = FontWeight.SemiBold)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { showVkWebLogin = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
+                            ) {
+                                Text("Войти через VK ID (Автообновление)", fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = { showCookieAuth = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, CardBorder)
+                            ) {
+                                Text("Войти вручную по Cookie / cURL", color = AccentBlueBright, fontSize = 13.sp)
+                            }
                         }
                     }
                 }

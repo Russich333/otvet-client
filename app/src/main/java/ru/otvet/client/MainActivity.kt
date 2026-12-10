@@ -42,6 +42,7 @@ import coil.compose.AsyncImage
 import ru.otvet.client.data.model.SpaceItem
 import ru.otvet.client.data.network.SessionManager
 import ru.otvet.client.ui.components.OtvetBrandLogo
+import ru.otvet.client.ui.components.SilentSessionRefresher
 import ru.otvet.client.ui.screens.*
 import ru.otvet.client.ui.theme.*
 import ru.otvet.client.viewmodel.OtvetViewModel
@@ -290,6 +291,10 @@ fun OtvetMainApp(viewModel: OtvetViewModel = viewModel()) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            SilentSessionRefresher(
+                triggerId = viewModel.silentRefreshTrigger,
+                onRefreshed = { ok -> viewModel.onSilentRefreshFinished(ok) }
+            )
             NavHost(
                 navController = navController,
                 startDestination = "feed",

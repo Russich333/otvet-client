@@ -115,6 +115,8 @@ class OtvetViewModel : ViewModel() {
     // Own Profile
     var isLoggedIn by mutableStateOf(SessionManager.isLoggedIn())
     var sessionValid by mutableStateOf(SessionManager.hasValidAuthTokens())
+    var silentRefreshTrigger by mutableIntStateOf(0)
+    private var pendingRetryAction: (() -> Unit)? = null
     var userProfile by mutableStateOf<UserProfile?>(null)
     var karma by mutableStateOf<KarmaResult?>(null)
     var profileCounts by mutableStateOf<ProfileCountResult?>(null)
@@ -195,6 +197,30 @@ class OtvetViewModel : ViewModel() {
         }
     }
 
+
+    fun triggerSilentSessionRefresh(retryAction: (() -> Unit)? = null) {
+        if (!SessionManager.isWebViewAuthEnabled()) return
+        if (silentRefreshTrigger > 0) return
+        if (retryAction != null) {
+            pendingRetryAction = retryAction
+        }
+        silentRefreshTrigger = (System.currentTimeMillis() % 100000L).toInt().coerceAtLeast(1)
+    }
+
+    fun onSilentRefreshFinished(success: Boolean) {
+        silentRefreshTrigger = 0
+        val retry = pendingRetryAction
+        pendingRetryAction = null
+        if (success) {
+            sessionValid = true
+            isLoggedIn = true
+            retry?.invoke()
+        } else {
+            sessionValid = false
+            actionMessage = "Сессия VK ID истекла — обновите вход в Профиле"
+        }
+    }
+
     fun onWebAuthCompleted(detectedUserId: Long, detectedUsername: String, detectedAvatar: String, detectedNick: String) {
         SessionManager.saveUserInfo(
             userId = detectedUserId,
@@ -250,7 +276,11 @@ class OtvetViewModel : ViewModel() {
                         )
                     }
                 } else if (meResp.code() == 401 || meResp.code() == 403) {
-                    sessionValid = false
+                    if (SessionManager.isWebViewAuthEnabled() && silentRefreshTrigger == 0) {
+                        triggerSilentSessionRefresh { refreshProfile() }
+                    } else {
+                        sessionValid = false
+                    }
                 }
             } catch (_: Exception) {
             }
@@ -445,8 +475,12 @@ class OtvetViewModel : ViewModel() {
                     notifications.clear()
                     notifications.addAll(parsed)
                 } else if (resp.code() == 401 || resp.code() == 403) {
-                    sessionValid = false
-                    notificationsError = "Сессия устарела (код ${resp.code()}). Зайди в Профиль → Обновить Cookie и вставь свежий cURL (bash) с сайта otvet.mail.ru."
+                    if (SessionManager.isWebViewAuthEnabled() && silentRefreshTrigger == 0) {
+                        triggerSilentSessionRefresh { loadNotifications() }
+                    } else {
+                        sessionValid = false
+                        notificationsError = "Сессия устарела (код ${resp.code()}). Зайди в Профиль и нажми «Войти через VK ID»."
+                    }
                 } else {
                     notificationsError = "Сервер вернул код ${resp.code()}"
                 }
@@ -944,8 +978,13 @@ class OtvetViewModel : ViewModel() {
                     refreshProfile()
                     actionMessage = "Ответ опубликован"
                 } else if (response.code() == 401 || response.code() == 403) {
-                    sessionValid = false
-                    actionMessage = "Сессия истекла (${response.code()}): вставь свежий cURL (bash) с otvet.mail.ru в Профиле"
+                    if (SessionManager.isWebViewAuthEnabled() && silentRefreshTrigger == 0) {
+                        actionMessage = "Обновляю сессию VK ID..."
+                        triggerSilentSessionRefresh { sendAnswer(text, isThreadComposer, onSuccess) }
+                    } else {
+                        sessionValid = false
+                        actionMessage = "Сессия истекла (${response.code()}): обновите вход через VK ID в Профиле"
+                    }
                 } else {
                     val errBody = response.errorBody()?.string()?.take(140).orEmpty()
                     actionMessage = "Ошибка (${response.code()}): ${errBody.ifBlank { "не удалось отправить" }}"

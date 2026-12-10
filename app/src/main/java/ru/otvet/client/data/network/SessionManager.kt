@@ -18,9 +18,10 @@ object SessionManager {
     private const val KEY_LEVEL = "user_level"
     private const val KEY_COMPACT_MODE = "compact_mode"
     private const val KEY_LVID = "mt_lvid"
+    private const val KEY_WEBVIEW_AUTH = "webview_auth_enabled"
 
-    private const val DEFAULT_UA =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    const val CLEAN_MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
     private lateinit var prefs: SharedPreferences
 
@@ -41,19 +42,110 @@ object SessionManager {
     fun getCsrfToken(): String = prefs.getString(KEY_CSRF, "") ?: ""
 
     fun getUserAgent(): String =
-        prefs.getString(KEY_UA, DEFAULT_UA)?.takeIf { it.isNotBlank() } ?: DEFAULT_UA
+        prefs.getString(KEY_UA, CLEAN_MOBILE_UA)?.takeIf { it.isNotBlank() } ?: CLEAN_MOBILE_UA
+
+    fun isWebViewAuthEnabled(): Boolean = prefs.getBoolean(KEY_WEBVIEW_AUTH, false)
+
+    fun collectAllDomainCookies(): String {
+        val cm = try {
+            CookieManager.getInstance()
+        } catch (_: Exception) {
+            return ""
+        }
+        val urls = listOf(
+            "https://otvet.mail.ru/",
+            "https://mail.ru/",
+            "https://account.mail.ru/",
+            "https://auth.mail.ru/",
+            "https://id.vk.com/"
+        )
+        val merged = linkedMapOf<String, String>()
+        for (u in urls) {
+            val raw = try {
+                cm.getCookie(u).orEmpty()
+            } catch (_: Exception) {
+                ""
+            }
+            if (raw.isNotBlank()) {
+                raw.split(";").forEach { pair ->
+                    val trimmed = pair.trim()
+                    val eq = trimmed.indexOf('=')
+                    if (eq > 0) {
+                        val k = trimmed.substring(0, eq).trim()
+                        val v = trimmed.substring(eq + 1).trim()
+                        if (k.isNotEmpty() && !k.startsWith("_ga") && !k.startsWith("_ym")) {
+                            merged[k] = v
+                        }
+                    }
+                }
+            }
+        }
+        return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
 
     fun syncCookiesFromWebView(): String {
+        val merged = collectAllDomainCookies()
+        if (merged.isNotBlank()) {
+            val currentMap = linkedMapOf<String, String>()
+            getCookie().split(";").forEach { pair ->
+                val eq = pair.indexOf('=')
+                if (eq > 0) {
+                    currentMap[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim()
+                }
+            }
+            merged.split(";").forEach { pair ->
+                val eq = pair.indexOf('=')
+                if (eq > 0) {
+                    currentMap[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim()
+                }
+            }
+            val combined = currentMap.entries.joinToString("; ") { "${it.key}=${it.value}" }
+            val ed = prefs.edit().putString(KEY_COOKIE, combined)
+            currentMap["tmr_lvid"]?.takeIf { it.isNotBlank() }?.let {
+                ed.putString(KEY_LVID, it)
+            }
+            ed.apply()
+        }
         return getCookie()
     }
 
-    fun saveManualSession(rawInput: String, username: String) {
+    fun saveCapturedWebAuth(
+        authorization: String? = null,
+        csrfToken: String? = null,
+        extraCookie: String? = null,
+        lvid: String? = null,
+        markWebViewEnabled: Boolean = true
+    ) {
         try {
-            CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()
         } catch (_: Exception) {
         }
+        val webCookies = collectAllDomainCookies()
+        val combinedCookie = listOf(getCookie(), extraCookie.orEmpty(), webCookies)
+            .filter { it.isNotBlank() }
+            .flatMap { it.split(";") }
+            .map { it.trim() }
+            .filter { it.contains("=") && !it.startsWith("_ga") && !it.startsWith("_ym") }
+            .associate {
+                val eq = it.indexOf('=')
+                it.substring(0, eq).trim() to it.substring(eq + 1).trim()
+            }
+            .entries
+            .joinToString("; ") { "${it.key}=${it.value}" }
 
+        val ed = prefs.edit()
+        if (combinedCookie.isNotBlank()) ed.putString(KEY_COOKIE, combinedCookie)
+        if (!authorization.isNullOrBlank()) ed.putString(KEY_AUTH, authorization.trim())
+        if (!csrfToken.isNullOrBlank()) ed.putString(KEY_CSRF, csrfToken.trim())
+        if (!lvid.isNullOrBlank()) ed.putString(KEY_LVID, lvid.trim())
+        if (markWebViewEnabled) {
+            ed.putBoolean(KEY_WEBVIEW_AUTH, true)
+            ed.putString(KEY_UA, CLEAN_MOBILE_UA)
+        }
+        ed.apply()
+    }
+
+    fun saveManualSession(rawInput: String, username: String) {
         val trimmed = rawInput.trim()
         var extractedCookie = ""
         var extractedAuth = ""
@@ -108,7 +200,6 @@ object SessionManager {
                 }
             }
         } else {
-            // Support pasting raw headers block or single Cookie line
             val lines = trimmed.lines()
             val foundHeaderLines = lines.any {
                 val low = it.trim().lowercase()
@@ -159,6 +250,7 @@ object SessionManager {
             .putString(KEY_COOKIE, finalCookie)
             .putString(KEY_AUTH, extractedAuth)
             .putString(KEY_CSRF, extractedCsrf)
+            .putBoolean(KEY_WEBVIEW_AUTH, false)
         if (extractedLvid.isNotBlank()) ed.putString(KEY_LVID, extractedLvid)
         if (extractedUa.isNotBlank()) ed.putString(KEY_UA, extractedUa)
         ed.apply()
@@ -226,6 +318,7 @@ object SessionManager {
             .remove(KEY_NICK)
             .remove(KEY_AVATAR)
             .remove(KEY_LEVEL)
+            .putBoolean(KEY_WEBVIEW_AUTH, false)
             .apply()
         try {
             CookieManager.getInstance().removeAllCookies(null)
