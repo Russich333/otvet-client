@@ -212,28 +212,32 @@ object ContentParser {
         videoUrl: String? = null
     ): Map<String, Any> {
         val docContent = mutableListOf<Map<String, Any>>()
-
         val lines = rawText.split("\n")
         var mentionInserted = false
+
+        fun makeMentionNode(m: MentionInfo): Map<String, Any> {
+            val attrs = mutableMapOf<String, Any>(
+                "id" to m.userId,
+                "label" to m.label(),
+                "username" to m.username.ifBlank { m.label() },
+                "nick" to m.nick.ifBlank { m.label() }
+            )
+            if (!m.avatarUrl.isNullOrBlank()) {
+                attrs["avatar"] = m.avatarUrl
+            }
+            return mapOf(
+                "type" to "mention",
+                "attrs" to attrs
+            )
+        }
 
         for ((idx, line) in lines.withIndex()) {
             val inlineNodes = mutableListOf<Map<String, Any>>()
             if (idx == 0 && mention != null && (mention.userId > 0 || mention.username.isNotBlank())) {
-                val mentionAttrs = mutableMapOf<String, Any>(
-                    "id" to mention.userId,
-                    "label" to mention.label(),
-                    "username" to mention.username
-                )
-                if (mention.avatarUrl != null) {
-                    mentionAttrs["avatar"] = mention.avatarUrl
-                }
-                inlineNodes.add(
-                    mapOf(
-                        "type" to "mention",
-                        "attrs" to mentionAttrs
-                    )
-                )
+                // Ensure paragraph begins with a text node so server validation (V-004000) always sees text content
                 inlineNodes.add(mapOf("type" to "text", "text" to " "))
+                inlineNodes.add(makeMentionNode(mention))
+                inlineNodes.add(mapOf("type" to "text", "text" to ", "))
                 mentionInserted = true
             }
 
@@ -253,18 +257,13 @@ object ContentParser {
         }
 
         if (!mentionInserted && mention != null && (mention.userId > 0 || mention.username.isNotBlank())) {
-            val mentionAttrs = mutableMapOf<String, Any>(
-                "id" to mention.userId,
-                "label" to mention.label(),
-                "username" to mention.username
-            )
-            if (mention.avatarUrl != null) mentionAttrs["avatar"] = mention.avatarUrl
             docContent.add(
                 0,
                 mapOf(
                     "type" to "paragraph",
                     "content" to listOf(
-                        mapOf("type" to "mention", "attrs" to mentionAttrs),
+                        mapOf("type" to "text", "text" to " "),
+                        makeMentionNode(mention),
                         mapOf("type" to "text", "text" to " ")
                     ),
                     "attrs" to mapOf("version" to "0.0.150")
@@ -321,6 +320,7 @@ object ContentParser {
             docContent.add(
                 mapOf(
                     "type" to "paragraph",
+                    "content" to listOf(mapOf("type" to "text", "text" to " ")),
                     "attrs" to mapOf("version" to "0.0.150")
                 )
             )
