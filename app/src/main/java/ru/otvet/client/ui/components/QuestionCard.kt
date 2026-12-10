@@ -10,7 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,6 +57,7 @@ fun QuestionCard(
     val context = LocalContext.current
     val parsed = remember(topic.content) { ContentParser.parse(topic.content) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var viewingPhotoIndex by remember { mutableStateOf<Int?>(null) }
     var subscribedLocal by remember(topic.id) { mutableStateOf(false) }
 
     val myReact = topic.myReaction()
@@ -306,10 +307,18 @@ fun QuestionCard(
                 )
             }
 
+            viewingPhotoIndex?.let { idx ->
+                FullScreenImageViewer(
+                    images = parsed.images,
+                    initialIndex = idx,
+                    onDismiss = { viewingPhotoIndex = null }
+                )
+            }
+
             if (!isCompact && parsed.images.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(parsed.images) { imageUrl ->
+                    itemsIndexed(parsed.images) { index, imageUrl ->
                         AsyncImage(
                             model = imageUrl,
                             contentDescription = "Вложение",
@@ -317,7 +326,8 @@ fun QuestionCard(
                                 .height(190.dp)
                                 .widthIn(min = 130.dp, max = 280.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(SurfaceElevated),
+                                .background(SurfaceElevated)
+                                .clickable { viewingPhotoIndex = index },
                             contentScale = ContentScale.Crop
                         )
                     }

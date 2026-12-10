@@ -594,133 +594,124 @@ private fun ReplyThreadRoot(
     onAuthorClick: (AuthorItem) -> Unit,
     onMentionClick: (MentionInfo) -> Unit
 ) {
-    var branchExpanded by remember(rootReply.id) { mutableStateOf(true) }
-    val inlineChildren = rootReply.nestedReplies()
-    val apiChildren = viewModel.loadedChildReplies[rootReply.id]
-    val children = apiChildren ?: inlineChildren
-    val isBranchLoading = viewModel.loadingBranchIds[rootReply.id] == true
-    val totalChildCount = maxOf(children.size, rootReply.replyToReplyCount)
-
-    // Build lookup map of replies in this thread so child replies can show "в ответ @ник"
-    val threadAuthorsById = remember(rootReply, children) {
-        buildMap {
-            put(rootReply.id, rootReply.author)
-            children.forEach { c -> put(c.id, c.author) }
-        }
-    }
-
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
-        // Root answer card
-        SingleReplyCard(
+        ReplyNodeRecursive(
             reply = rootReply,
-            isChild = false,
+            depth = 0,
             replyingToAuthor = null,
-            isSelectedTarget = viewModel.replyTargetId == rootReply.id,
             topicId = topicId,
             viewModel = viewModel,
-            totalChildCount = totalChildCount,
-            loadedChildCount = children.size,
-            branchExpanded = branchExpanded,
-            isBranchLoading = isBranchLoading,
-            onToggleBranch = {
-                if (children.isEmpty()) {
-                    branchExpanded = true
-                    viewModel.loadChildReplies(topicId, rootReply.id)
-                } else {
-                    branchExpanded = !branchExpanded
-                }
-            },
-            onUpvote = { onUpvote(rootReply) },
-            onDownvote = { onDownvote(rootReply) },
-            onMarkBest = { onMarkBest(rootReply) },
-            onReplyClick = { onReplyClick(rootReply) },
+            onUpvote = onUpvote,
+            onDownvote = onDownvote,
+            onMarkBest = onMarkBest,
+            onReplyClick = onReplyClick,
             onAuthorClick = onAuthorClick,
             onMentionClick = onMentionClick
         )
+    }
+}
 
-        // Nested branch container with vertical thread rail
-        AnimatedVisibility(
-            visible = branchExpanded && children.isNotEmpty(),
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
-            val railColor = AccentBlue.copy(alpha = 0.35f)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, top = 4.dp)
-                    .drawBehind {
-                        drawLine(
-                            color = railColor,
-                            start = Offset(2.dp.toPx(), 0f),
-                            end = Offset(2.dp.toPx(), size.height - 8.dp.toPx()),
-                            strokeWidth = 2.dp.toPx()
-                        )
-                    }
-                    .padding(start = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                children.forEach { child ->
-                    val parentAuthor = (child.replyTo ?: child.replyToId ?: child.parentId)
-                        ?.takeIf { it != rootReply.id }
-                        ?.let { threadAuthorsById[it] }
-                    val childSubCount = child.replyToReplyCount
-                    val childLoadedSub = viewModel.loadedChildReplies[child.id].orEmpty()
-                    val isChildLoading = viewModel.loadingBranchIds[child.id] == true
+@Composable
+private fun ReplyNodeRecursive(
+    reply: ReplyItem,
+    depth: Int,
+    replyingToAuthor: AuthorItem?,
+    topicId: Long,
+    viewModel: OtvetViewModel,
+    onUpvote: (ReplyItem) -> Unit,
+    onDownvote: (ReplyItem) -> Unit,
+    onMarkBest: (ReplyItem) -> Unit,
+    onReplyClick: (ReplyItem) -> Unit,
+    onAuthorClick: (AuthorItem) -> Unit,
+    onMentionClick: (MentionInfo) -> Unit
+) {
+    var branchExpanded by remember(reply.id) { mutableStateOf(true) }
+    val inlineChildren = reply.nestedReplies()
+    val apiChildren = viewModel.loadedChildReplies[reply.id]
+    val children = apiChildren ?: inlineChildren
+    val isBranchLoading = viewModel.loadingBranchIds[reply.id] == true
+    val totalChildCount = maxOf(children.size, reply.replyToReplyCount)
 
-                    SingleReplyCard(
-                        reply = child,
-                        isChild = true,
-                        replyingToAuthor = parentAuthor,
-                        isSelectedTarget = viewModel.replyTargetId == child.id,
-                        topicId = topicId,
-                        viewModel = viewModel,
-                        totalChildCount = maxOf(childSubCount, childLoadedSub.size),
-                        loadedChildCount = childLoadedSub.size,
-                        branchExpanded = childLoadedSub.isNotEmpty(),
-                        isBranchLoading = isChildLoading,
-                        onToggleBranch = {
-                            if (childLoadedSub.isEmpty()) {
-                                viewModel.loadChildReplies(topicId, child.id)
-                            } else {
-                                viewModel.loadedChildReplies.remove(child.id)
-                            }
-                        },
-                        onUpvote = { onUpvote(child) },
-                        onDownvote = { onDownvote(child) },
-                        onMarkBest = {},
-                        onReplyClick = { onReplyClick(child) },
-                        onAuthorClick = onAuthorClick,
-                        onMentionClick = onMentionClick
+    val threadAuthorsById = remember(reply, children) {
+        buildMap {
+            put(reply.id, reply.author)
+            children.forEach { c -> put(c.id, c.author) }
+        }
+    }
+
+    SingleReplyCard(
+        reply = reply,
+        isChild = depth > 0,
+        replyingToAuthor = replyingToAuthor,
+        isSelectedTarget = viewModel.replyTargetId == reply.id,
+        topicId = topicId,
+        viewModel = viewModel,
+        totalChildCount = totalChildCount,
+        loadedChildCount = children.size,
+        branchExpanded = branchExpanded,
+        isBranchLoading = isBranchLoading,
+        onToggleBranch = {
+            if (children.isEmpty()) {
+                branchExpanded = true
+                viewModel.loadChildReplies(topicId, reply.id)
+            } else {
+                branchExpanded = !branchExpanded
+            }
+        },
+        onUpvote = { onUpvote(reply) },
+        onDownvote = { onDownvote(reply) },
+        onMarkBest = { onMarkBest(reply) },
+        onReplyClick = { onReplyClick(reply) },
+        onAuthorClick = onAuthorClick,
+        onMentionClick = onMentionClick
+    )
+
+    AnimatedVisibility(
+        visible = branchExpanded && children.isNotEmpty(),
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut()
+    ) {
+        val railColor = AccentBlue.copy(alpha = if (depth == 0) 0.38f else 0.25f)
+        val addIndent = depth < 2
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = if (addIndent) 12.dp else 4.dp, top = 5.dp)
+                .drawBehind {
+                    drawLine(
+                        color = railColor,
+                        start = Offset(2.dp.toPx(), 0f),
+                        end = Offset(2.dp.toPx(), size.height - 6.dp.toPx()),
+                        strokeWidth = 2.dp.toPx()
                     )
-
-                    // Sub-replies loaded for this child (flattened at level 1 so screen width stays readable!)
-                    childLoadedSub.forEach { subChild ->
-                        SingleReplyCard(
-                            reply = subChild,
-                            isChild = true,
-                            replyingToAuthor = child.author,
-                            isSelectedTarget = viewModel.replyTargetId == subChild.id,
-                            topicId = topicId,
-                            viewModel = viewModel,
-                            totalChildCount = 0,
-                            loadedChildCount = 0,
-                            branchExpanded = false,
-                            isBranchLoading = false,
-                            onToggleBranch = {},
-                            onUpvote = { onUpvote(subChild) },
-                            onDownvote = { onDownvote(subChild) },
-                            onMarkBest = {},
-                            onReplyClick = { onReplyClick(subChild) },
-                            onAuthorClick = onAuthorClick,
-                            onMentionClick = onMentionClick
-                        )
-                    }
                 }
+                .padding(start = if (addIndent) 10.dp else 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            children.forEach { child ->
+                val targetId = child.replyTo ?: child.replyToId ?: child.parentId
+                val parentAuthor = when {
+                    targetId != null && threadAuthorsById[targetId] != null -> threadAuthorsById[targetId]
+                    depth > 0 -> reply.author
+                    else -> null
+                }
+                ReplyNodeRecursive(
+                    reply = child,
+                    depth = depth + 1,
+                    replyingToAuthor = parentAuthor,
+                    topicId = topicId,
+                    viewModel = viewModel,
+                    onUpvote = onUpvote,
+                    onDownvote = onDownvote,
+                    onMarkBest = onMarkBest,
+                    onReplyClick = onReplyClick,
+                    onAuthorClick = onAuthorClick,
+                    onMentionClick = onMentionClick
+                )
             }
         }
     }
@@ -749,6 +740,7 @@ private fun SingleReplyCard(
     val context = LocalContext.current
     val parsed = remember(reply.content) { ContentParser.parse(reply.content) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var viewingPhotoIndex by remember { mutableStateOf<Int?>(null) }
 
     val isAuthorBlocked = viewModel.isAuthorBlocked(reply.author)
     var revealedBlocked by remember(reply.id, isAuthorBlocked) { mutableStateOf(false) }
@@ -1032,16 +1024,25 @@ private fun SingleReplyCard(
                 )
             }
 
+            viewingPhotoIndex?.let { idx ->
+                FullScreenImageViewer(
+                    images = parsed.images,
+                    initialIndex = idx,
+                    onDismiss = { viewingPhotoIndex = null }
+                )
+            }
+
             if (parsed.images.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
-                parsed.images.forEach { img ->
+                parsed.images.forEachIndexed { idx, img ->
                     AsyncImage(
                         model = img,
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 220.dp)
-                            .clip(RoundedCornerShape(10.dp)),
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { viewingPhotoIndex = idx },
                         contentScale = ContentScale.Crop
                     )
                     Spacer(modifier = Modifier.height(4.dp))
