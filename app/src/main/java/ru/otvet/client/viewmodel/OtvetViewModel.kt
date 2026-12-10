@@ -927,25 +927,27 @@ class OtvetViewModel : ViewModel() {
 
         viewModelScope.launch {
             try {
-                val mention = if (isThreadComposer) replyTargetMention else null
+                val cleanText = text.trim()
                 val imagesToSend = if (isThreadComposer) emptyList() else pendingImages.toList()
                 val videoToSend = if (isThreadComposer) "" else pendingVideoUrl
 
+                // Do NOT inject unverified TipTap "mention" nodes into content:
+                // Otvet backend rejects malformed mention nodes with [V-004000] "content must contain text".
+                // Threading and new_reply_reply notifications are handled natively by reply_to.
                 val doc = ContentParser.buildTipTapDoc(
-                    rawText = text,
-                    mention = mention,
+                    rawText = cleanText,
+                    mention = null,
                     uploadedImages = imagesToSend,
                     videoUrl = videoToSend
                 )
-                val mentionIds = if (mention != null && mention.userId > 0) listOf(mention.userId) else emptyList()
                 val targetId = if (isThreadComposer) replyTargetId else null
                 val rootId = if (isThreadComposer) (replyRootId ?: replyTargetId) else null
 
                 val req = PostAnswerRequest(
                     content = doc,
-                    mentions = mentionIds,
+                    mentions = emptyList(),
                     topicId = qId,
-                    parentId = rootId,
+                    parentId = null,
                     replyTo = targetId
                 )
                 val response = ApiClient.api.postAnswer(
@@ -964,7 +966,8 @@ class OtvetViewModel : ViewModel() {
                             level = auth.level
                         )
                     }
-                    val threadToReload = rootId
+                    val targetToReload = targetId
+                    val rootToReload = rootId
                     if (isThreadComposer) {
                         clearReplyTarget()
                     } else {
@@ -972,8 +975,11 @@ class OtvetViewModel : ViewModel() {
                     }
                     onSuccess()
                     openQuestion(qId)
-                    if (threadToReload != null) {
-                        loadChildReplies(qId, threadToReload)
+                    if (rootToReload != null) {
+                        loadChildReplies(qId, rootToReload)
+                    }
+                    if (targetToReload != null && targetToReload != rootToReload) {
+                        loadChildReplies(qId, targetToReload)
                     }
                     refreshProfile()
                     actionMessage = "Ответ опубликован"
