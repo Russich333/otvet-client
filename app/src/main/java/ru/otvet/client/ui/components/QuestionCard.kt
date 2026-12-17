@@ -283,7 +283,7 @@ fun QuestionCard(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = topic.title,
+                text = ContentParser.decodeHtmlEntities(topic.title),
                 color = TextPrimary,
                 fontSize = if (isCompact) 16.sp else 20.sp,
                 fontWeight = FontWeight.Bold,

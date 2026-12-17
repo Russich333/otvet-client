@@ -32,6 +32,47 @@ data class ParsedContent(
 
 object ContentParser {
 
+
+    fun decodeHtmlEntities(input: String): String {
+        if (!input.contains('&')) return input
+        var s = input
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&nbsp;", " ")
+            .replace("&laquo;", "«")
+            .replace("&raquo;", "»")
+            .replace("&mdash;", "—")
+            .replace("&ndash;", "–")
+            .replace("&hellip;", "…")
+        s = Regex("""&#(\d+);""").replace(s) { m ->
+            val code = m.groupValues[1].toIntOrNull()
+            if (code != null && code in 1..0x10FFFF) {
+                try {
+                    String(Character.toChars(code))
+                } catch (_: Exception) {
+                    m.value
+                }
+            } else {
+                m.value
+            }
+        }
+        s = Regex("""&#[xX]([0-9a-fA-F]+);""").replace(s) { m ->
+            val code = m.groupValues[1].toIntOrNull(16)
+            if (code != null && code in 1..0x10FFFF) {
+                try {
+                    String(Character.toChars(code))
+                } catch (_: Exception) {
+                    m.value
+                }
+            } else {
+                m.value
+            }
+        }
+        return s.replace("&amp;", "&")
+    }
+
     fun parse(content: JsonElement?): ParsedContent {
         if (content == null || content.isJsonNull) {
             return ParsedContent("", emptyList(), emptyList(), emptyList())
@@ -66,7 +107,7 @@ object ContentParser {
 
         when (type) {
             "text" -> {
-                val t = obj.get("text")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                val t = decodeHtmlEntities(obj.get("text")?.takeIf { !it.isJsonNull }?.asString.orEmpty())
                 if (t.isNotEmpty()) {
                     textOut.append(t)
                     val marks = extractMarks(obj)
@@ -131,7 +172,7 @@ object ContentParser {
             "videoEmbed" -> {
                 val attrs = obj.getAsJsonObject("attrs")
                 val info = attrs?.getAsJsonObject("oEmbedInfo")
-                val title = info?.getStrSafe("title") ?: attrs?.getStrSafe("src") ?: attrs?.getStrSafe("url") ?: "Видео"
+                val title = decodeHtmlEntities(info?.getStrSafe("title") ?: attrs?.getStrSafe("src") ?: attrs?.getStrSafe("url") ?: "Видео")
                 val url = attrs?.getStrSafe("src") ?: attrs?.getStrSafe("url") ?: info?.getStrSafe("url") ?: ""
                 if (url.isNotBlank()) videosOut.add(url)
                 if (textOut.isNotEmpty() && !textOut.endsWith("\n")) {

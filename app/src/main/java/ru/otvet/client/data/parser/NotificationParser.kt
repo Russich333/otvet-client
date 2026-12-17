@@ -95,8 +95,8 @@ object NotificationParser {
             ?: obj.getLong("topic_id")
             ?: obj.getLong("question_id")
 
-        val title = obj.getStr("title") ?: typeLabel
-        val body = obj.getStr("body") ?: obj.getStr("text") ?: ""
+        val title = ContentParser.decodeHtmlEntities(obj.getStr("title") ?: typeLabel)
+        val body = ContentParser.decodeHtmlEntities(obj.getStr("body") ?: obj.getStr("text") ?: "")
         val createdAt = obj.getStr("created_at") ?: obj.getStr("createdAt")
         val isRead = obj.getBool("is_read") ?: obj.getBool("read") ?: false
 
