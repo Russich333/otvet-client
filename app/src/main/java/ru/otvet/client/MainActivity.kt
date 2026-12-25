@@ -106,9 +106,9 @@ fun OtvetMainApp(
     val bottomTabs = remember {
         listOf(
             BottomTabDef("feed", "Главная", Icons.Rounded.Home, Icons.Outlined.Home),
-            BottomTabDef("my_feed", "Подписки", Icons.Rounded.Favorite, Icons.Outlined.FavoriteBorder),
-            BottomTabDef("create", "Создать", Icons.Rounded.AddCircle, Icons.Outlined.AddCircleOutline),
-            BottomTabDef("spaces", "Темы", Icons.Rounded.GridView, Icons.Outlined.GridView),
+            BottomTabDef("my_feed", "Моя лента", Icons.Rounded.Favorite, Icons.Outlined.FavoriteBorder),
+            BottomTabDef("spaces", "Пространства", Icons.Rounded.GridView, Icons.Outlined.GridView),
+            BottomTabDef("create", "Создать", Icons.Rounded.AddBox, Icons.Outlined.AddBox),
             BottomTabDef("profile", "Профиль", Icons.Rounded.Person, Icons.Outlined.Person)
         )
     }
@@ -282,8 +282,8 @@ fun OtvetMainApp(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(62.dp)
-                                .padding(horizontal = 4.dp),
+                                .height(58.dp)
+                                .padding(horizontal = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
@@ -338,7 +338,7 @@ fun OtvetMainApp(
                                     Text(
                                         text = tab.label,
                                         color = tint,
-                                        fontSize = 10.sp,
+                                        fontSize = 9.5.sp,
                                         fontWeight = if (selected || isCreate) FontWeight.SemiBold else FontWeight.Normal,
                                         maxLines = 1,
                                         softWrap = false,

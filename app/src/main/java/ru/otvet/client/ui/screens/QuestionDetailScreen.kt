@@ -596,11 +596,51 @@ fun QuestionDetailScreen(
 
                         Spacer(modifier = Modifier.weight(1f))
 
-                        Text(
-                            text = "${viewModel.currentAnswers.size}",
-                            color = TextSecondary,
-                            fontSize = 12.sp
-                        )
+                        val hasAnyBranches = viewModel.currentAnswers.any { it.replyToReplyCount > 0 }
+                        if (hasAnyBranches) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF1A283A),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = !viewModel.isExpandingAllBranches) {
+                                        viewModel.expandAllBranches(topicId)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (viewModel.isExpandingAllBranches) {
+                                        CircularProgressIndicator(
+                                            color = AccentBlueBright,
+                                            modifier = Modifier.size(13.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.UnfoldMore,
+                                            contentDescription = null,
+                                            tint = AccentBlueBright,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (viewModel.isExpandingAllBranches) "Загрузка..." else "Развернуть всё",
+                                        color = AccentBlueBright,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "${viewModel.currentAnswers.size}",
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
 
@@ -887,9 +927,9 @@ private fun SingleReplyCard(
     }
 
     Card(
-        shape = RoundedCornerShape(if (isChild) 14.dp else 16.dp),
+        shape = RoundedCornerShape(if (isChild) 16.dp else 20.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(if (isSelectedTarget) 1.2.dp else 0.75.dp, borderColor)
+        border = if (isSelectedTarget) BorderStroke(1.2.dp, AccentBlue) else if (reply.isMarkedBest()) BorderStroke(0.9.dp, BestAnswerGold.copy(alpha = 0.5f)) else null
     ) {
         Column(modifier = Modifier.padding(if (isChild) 12.dp else 14.dp)) {
             if (isAuthorBlocked) {

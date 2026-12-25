@@ -55,6 +55,7 @@ class OtvetViewModel : ViewModel() {
     var fontScaleMultiplier by mutableFloatStateOf(SessionManager.getFontScale())
     var scrollToTopTrigger by mutableIntStateOf(0)
     var isSendingAnswer by mutableStateOf(false)
+    var isExpandingAllBranches by mutableStateOf(false)
 
     // My feed (tab 2)
     val myFeedItems = mutableStateListOf<TopicItem>()
@@ -763,6 +764,45 @@ class OtvetViewModel : ViewModel() {
                 actionMessage = ContentParser.friendlyError(e)
             } finally {
                 isLoadingQuestion = false
+            }
+        }
+    }
+
+
+    fun expandAllBranches(topicId: Long) {
+        if (isExpandingAllBranches) return
+        isExpandingAllBranches = true
+        viewModelScope.launch {
+            try {
+                val queue = ArrayDeque<Long>()
+                val visited = mutableSetOf<Long>()
+                currentAnswers.forEach { r ->
+                    if (r.replyToReplyCount > 0 && loadedChildReplies[r.id] == null) {
+                        queue.add(r.id)
+                    }
+                }
+                while (queue.isNotEmpty() && visited.size < 40) {
+                    val parentId = queue.removeFirst()
+                    if (!visited.add(parentId)) continue
+                    try {
+                        val resp = ApiClient.api.getChildReplies(
+                            topicId = topicId,
+                            replyId = parentId,
+                            limit = 50
+                        )
+                        val list = resp.result?.replies.orEmpty()
+                        loadedChildReplies[parentId] = list
+                        list.forEach { child ->
+                            if (child.replyToReplyCount > 0 && loadedChildReplies[child.id] == null) {
+                                queue.add(child.id)
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+                actionMessage = "Все ветки ответов развёрнуты"
+            } finally {
+                isExpandingAllBranches = false
             }
         }
     }

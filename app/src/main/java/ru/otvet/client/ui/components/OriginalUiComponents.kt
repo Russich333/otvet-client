@@ -106,37 +106,41 @@ fun OtvetBrandLogo(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            modifier = Modifier.size(32.dp),
-            contentAlignment = Alignment.BottomEnd
+            modifier = Modifier
+                .width(34.dp)
+                .height(32.dp)
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val rayColor = AccentOrange
-                val stroke = 2.4.dp.toPx()
+                val stroke = 2.6.dp.toPx()
+                // 3 crisp sun rays above top-left of the blue @ circle
                 drawLine(
                     color = rayColor,
-                    start = Offset(size.width * 0.42f, size.height * 0.06f),
-                    end = Offset(size.width * 0.45f, size.height * 0.22f),
+                    start = Offset(size.width * 0.44f, size.height * 0.08f),
+                    end = Offset(size.width * 0.49f, size.height * 0.24f),
                     strokeWidth = stroke,
                     cap = StrokeCap.Round
                 )
                 drawLine(
                     color = rayColor,
-                    start = Offset(size.width * 0.14f, size.height * 0.16f),
-                    end = Offset(size.width * 0.27f, size.height * 0.29f),
+                    start = Offset(size.width * 0.16f, size.height * 0.19f),
+                    end = Offset(size.width * 0.29f, size.height * 0.32f),
                     strokeWidth = stroke,
                     cap = StrokeCap.Round
                 )
                 drawLine(
                     color = rayColor,
-                    start = Offset(size.width * 0.04f, size.height * 0.44f),
-                    end = Offset(size.width * 0.19f, size.height * 0.46f),
+                    start = Offset(size.width * 0.04f, size.height * 0.47f),
+                    end = Offset(size.width * 0.20f, size.height * 0.50f),
                     strokeWidth = stroke,
                     cap = StrokeCap.Round
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(24.dp)
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 1.dp, bottom = 1.dp)
+                    .size(23.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF0077FF)),
                 contentAlignment = Alignment.Center
@@ -145,7 +149,9 @@ fun OtvetBrandLogo(modifier: Modifier = Modifier) {
                     text = "@",
                     color = Color.White,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.offset(y = (-1).dp)
                 )
             }
         }
@@ -154,8 +160,10 @@ fun OtvetBrandLogo(modifier: Modifier = Modifier) {
             text = "ответы",
             color = TextPrimary,
             fontSize = 20.sp,
+            lineHeight = 20.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.3).sp
+            letterSpacing = (-0.4).sp,
+            modifier = Modifier.offset(y = 1.dp)
         )
     }
 }

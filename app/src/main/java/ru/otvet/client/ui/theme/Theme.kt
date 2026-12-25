@@ -8,12 +8,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 
-val BgDark = Color(0xFF12161A)
-val CardDark = Color(0xFF1C2127)
-val CardBorder = Color(0xFF272E36)
+val BgDark = Color(0xFF0E1216)
+val CardDark = Color(0xFF171C22)
+val CardBorder = Color(0xFF222932)
 val SurfaceElevated = Color(0xFF242B33)
 val ComposerBg = Color(0xFF171C22)
-val NavBarBg = Color(0xFF161B20)
+val NavBarBg = Color(0xFF13181D)
 val DividerDark = Color(0xFF2A313A)
 val TextPrimary = Color(0xFFE9EDF2)
 val TextSecondary = Color(0xFF8B949E)

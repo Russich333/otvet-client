@@ -98,12 +98,12 @@ fun QuestionCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(20.dp))
             .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = CardDark),
-        border = BorderStroke(0.75.dp, CardBorder)
+        border = null
     ) {
         Column(
             modifier = Modifier
@@ -292,7 +292,7 @@ fun QuestionCard(
                         DropdownMenuItem(
                             text = { Text("Поделиться ссылкой", color = TextPrimary) },
                             leadingIcon = {
-                                Icon(Icons.Outlined.Share, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Reply, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
                             },
                             onClick = {
                                 menuExpanded = false
@@ -496,7 +496,7 @@ fun QuestionCard(
                         .padding(horizontal = 4.dp, vertical = 4.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.ChatBubbleOutline,
+                        imageVector = Icons.Rounded.ChatBubbleOutline,
                         contentDescription = "Ответы",
                         tint = TextSecondary,
                         modifier = Modifier.size(18.dp)
@@ -522,7 +522,7 @@ fun QuestionCard(
                     modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Share,
+                        imageVector = Icons.Rounded.Reply,
                         contentDescription = "Поделиться",
                         tint = TextSecondary,
                         modifier = Modifier.size(18.dp)
