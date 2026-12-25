@@ -1071,3 +1071,163 @@ fun ErrorRetryState(
         }
     }
 }
+
+
+@Composable
+fun FollowListDialog(
+    initialShowSubscribers: Boolean,
+    users: List<ru.otvet.client.data.model.AuthorItem>,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onSwitchTab: (Boolean) -> Unit,
+    onUserClick: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var showSubscribers by remember { mutableStateOf(initialShowSubscribers) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = CardDark,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 240.dp, max = 480.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(true to "Подписчики", false to "Подписки").forEach { (isSubs, label) ->
+                            val active = showSubscribers == isSubs
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) AccentBlue.copy(alpha = 0.22f) else SurfaceElevated,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        if (showSubscribers != isSubs) {
+                                            showSubscribers = isSubs
+                                            onSwitchTab(isSubs)
+                                        }
+                                    }
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (active) AccentBlueBright else TextSecondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть", tint = TextSecondary)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                when {
+                    isLoading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = AccentBlueBright)
+                        }
+                    }
+                    users.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp, horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = errorMessage ?: "Список пуст",
+                                color = TextSecondary,
+                                fontSize = 13.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                    else -> {
+                        androidx.compose.foundation.lazy.LazyColumn(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(users.size) { idx ->
+                                val u = users[idx]
+                                val uname = u.effectiveUsername()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(SurfaceElevated.copy(alpha = 0.6f))
+                                        .clickable(enabled = uname.isNotBlank() && uname != "anonymous") {
+                                            onDismiss()
+                                            onUserClick(uname)
+                                        }
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val av = u.resolvedAvatarUrl()
+                                    if (av != null) {
+                                        AsyncImage(
+                                            model = av,
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .background(BgDark),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .background(BgDark),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.Person, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = u.displayName(),
+                                            color = TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (uname.isNotBlank()) {
+                                            Text(
+                                                text = "@$uname",
+                                                color = TextSecondary,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

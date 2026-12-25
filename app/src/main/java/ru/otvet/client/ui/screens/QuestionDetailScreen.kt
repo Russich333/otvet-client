@@ -802,6 +802,7 @@ private fun ReplyNodeRecursive(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SingleReplyCard(
     reply: ReplyItem,
@@ -1169,47 +1170,55 @@ private fun SingleReplyCard(
 
             Spacer(modifier = Modifier.height(9.dp))
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 val myReact = reply.myReaction()
-                Icon(
-                    imageVector = Icons.Rounded.ArrowDropUp,
-                    contentDescription = "Лайк",
-                    tint = if (myReact == 1) UpvoteGreen else TextSecondary,
-                    modifier = Modifier
-                        .size(23.dp)
-                        .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onUpvote()
-                    }
-                )
-                Text(
-                    text = reply.score().toString(),
-                    color = when (myReact) {
-                        1 -> UpvoteGreen
-                        2, -1 -> DownvoteRed
-                        else -> TextSecondary
-                    },
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(horizontal = 3.dp)
-                )
-                Icon(
-                    imageVector = Icons.Rounded.ArrowDropDown,
-                    contentDescription = "Дизлайк",
-                    tint = if (myReact == 2 || myReact == -1) DownvoteRed else TextSecondary,
-                    modifier = Modifier
-                        .size(23.dp)
-                        .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onDownvote()
-                    }
-                )
-
-                Spacer(modifier = Modifier.width(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowDropUp,
+                        contentDescription = "Лайк",
+                        tint = if (myReact == 1) UpvoteGreen else TextSecondary,
+                        modifier = Modifier
+                            .size(23.dp)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUpvote()
+                            }
+                    )
+                    Text(
+                        text = reply.score().toString(),
+                        color = when (myReact) {
+                            1 -> UpvoteGreen
+                            2, -1 -> DownvoteRed
+                            else -> TextSecondary
+                        },
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 3.dp)
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowDropDown,
+                        contentDescription = "Дизлайк",
+                        tint = if (myReact == 2 || myReact == -1) DownvoteRed else TextSecondary,
+                        modifier = Modifier
+                            .size(23.dp)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onDownvote()
+                            }
+                    )
+                }
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = if (isSelectedTarget) AccentBlue.copy(alpha = 0.22f) else SurfaceElevated.copy(alpha = 0.65f),
                     modifier = Modifier
+                        .align(Alignment.CenterVertically)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onReplyClick() }
                 ) {
@@ -1228,17 +1237,20 @@ private fun SingleReplyCard(
                             text = "Ответить",
                             color = AccentBlueBright,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
 
                 if (totalChildCount > 0) {
-                    Spacer(modifier = Modifier.width(10.dp))
                     if (isBranchLoading) {
                         CircularProgressIndicator(
                             color = AccentBlueBright,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .size(14.dp),
                             strokeWidth = 2.dp
                         )
                     } else {
@@ -1246,6 +1258,7 @@ private fun SingleReplyCard(
                             shape = RoundedCornerShape(8.dp),
                             color = Color(0xFF1A283A),
                             modifier = Modifier
+                                .align(Alignment.CenterVertically)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { onToggleBranch() }
                         ) {
@@ -1268,18 +1281,20 @@ private fun SingleReplyCard(
                                     },
                                     color = AccentBlueBright,
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
                     }
 
                     if (onExpandFullBranch != null) {
-                        Spacer(modifier = Modifier.width(6.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = SurfaceElevated,
                             modifier = Modifier
+                                .align(Alignment.CenterVertically)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(enabled = !isExpandingFullBranch) { onExpandFullBranch() }
                         ) {
@@ -1305,8 +1320,10 @@ private fun SingleReplyCard(
                                 Text(
                                     text = if (isExpandingFullBranch) "..." else "Вся ветка",
                                     color = AccentBlueBright,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
