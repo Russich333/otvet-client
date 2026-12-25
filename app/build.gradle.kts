@@ -12,11 +12,29 @@ android {
         applicationId = "ru.otvet.client"
         minSdk = 26
         targetSdk = 34
-        versionCode = 21
-        versionName = "1.7.8"
+        versionCode = 22
+        versionName = "1.7.8.2"
+    }
+
+    signingConfigs {
+        create("ci") {
+            val ksFile = rootProject.file("keystore.jks")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            val ksFile = rootProject.file("keystore.jks")
+            if (ksFile.exists()) {
+                signingConfig = signingConfigs.getByName("ci")
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
