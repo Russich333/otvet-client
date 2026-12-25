@@ -282,8 +282,7 @@ fun OtvetMainApp(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(58.dp)
-                                .padding(horizontal = 2.dp),
+                                .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
@@ -291,15 +290,14 @@ fun OtvetMainApp(
                                 val selected = currentRoute == tab.route
                                 val isCreate = tab.route == "create"
                                 val tint = when {
-                                    isCreate -> AccentBlueBright
                                     selected -> TextPrimary
+                                    isCreate -> AccentBlueBright
                                     else -> TextSecondary
                                 }
                                 val interactionSource = remember { MutableInteractionSource() }
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .fillMaxHeight()
                                         .clickable(
                                             interactionSource = interactionSource,
                                             indication = null
@@ -317,29 +315,19 @@ fun OtvetMainApp(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(
-                                                if (selected && !isCreate) AccentBlue.copy(alpha = 0.16f)
-                                                else Color.Transparent
-                                            )
-                                            .padding(horizontal = 12.dp, vertical = 3.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label,
-                                            tint = tint,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label,
+                                        tint = tint,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = tab.label,
                                         color = tint,
-                                        fontSize = 9.5.sp,
-                                        fontWeight = if (selected || isCreate) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 10.sp,
+                                        lineHeight = 12.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                         maxLines = 1,
                                         softWrap = false,
                                         textAlign = TextAlign.Center,

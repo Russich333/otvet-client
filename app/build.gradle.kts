@@ -12,8 +12,8 @@ android {
         applicationId = "ru.otvet.client"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "1.7.1"
+        versionCode = 16
+        versionName = "1.7.3"
     }
 
     buildTypes {
