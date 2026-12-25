@@ -1,5 +1,6 @@
 package ru.otvet.client.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,8 +27,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ru.otvet.client.data.model.SpaceItem
+import ru.otvet.client.ui.components.FeedSkeletonList
 import ru.otvet.client.ui.components.QuestionCard
-import ru.otvet.client.ui.components.ShowMoreTopBanner
+import ru.otvet.client.ui.components.ScrollToTopFab
 import ru.otvet.client.ui.components.SpaceIcon
 import ru.otvet.client.ui.theme.*
 import ru.otvet.client.viewmodel.OtvetViewModel
@@ -34,16 +37,23 @@ import ru.otvet.client.viewmodel.OtvetViewModel
 @Composable
 fun SpacesScreen(
     viewModel: OtvetViewModel,
-    onOpenQuestion: (Long) -> Unit
+    onOpenQuestion: (Long) -> Unit,
+    onOpenUserProfile: (String) -> Unit,
+    onSearchTag: (String) -> Unit
 ) {
     val activeSpace = viewModel.selectedSpace
 
     if (activeSpace != null) {
+        BackHandler {
+            viewModel.closeSpace()
+        }
         SpaceFeedDetail(
             space = activeSpace,
             viewModel = viewModel,
             onBack = { viewModel.closeSpace() },
-            onOpenQuestion = onOpenQuestion
+            onOpenQuestion = onOpenQuestion,
+            onOpenUserProfile = onOpenUserProfile,
+            onSearchTag = onSearchTag
         )
         return
     }
@@ -178,16 +188,28 @@ fun SpacesScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SpaceFeedDetail(
     space: SpaceItem,
     viewModel: OtvetViewModel,
     onBack: () -> Unit,
-    onOpenQuestion: (Long) -> Unit
+    onOpenQuestion: (Long) -> Unit,
+    onOpenUserProfile: (String) -> Unit,
+    onSearchTag: (String) -> Unit
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val visibleItems = viewModel.spaceFeedItems.filterNot { viewModel.isAuthorBlocked(it.author) }
+    val showScrollTop by remember {
+        derivedStateOf { listState.firstVisibleItemIndex >= 4 }
+    }
+
+    LaunchedEffect(viewModel.scrollToTopTrigger) {
+        if (viewModel.scrollToTopTrigger > 0 && listState.firstVisibleItemIndex > 0) {
+            listState.animateScrollToItem(0)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -242,61 +264,66 @@ private fun SpaceFeedDetail(
         }
 
         if (viewModel.isLoadingSpaceFeed && visibleItems.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = AccentBlueBright)
-            }
+            FeedSkeletonList(count = 4)
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 16.dp)
+            PullToRefreshBox(
+                isRefreshing = viewModel.isLoadingSpaceFeed,
+                onRefresh = { viewModel.loadSpaceFeed(reset = true) },
+                modifier = Modifier.fillMaxSize()
             ) {
-                item(key = "space_show_more") {
-                    ShowMoreTopBanner(
-                        isLoading = viewModel.isLoadingSpaceFeed,
-                        onClick = {
-                            viewModel.loadSpaceFeed(reset = true)
-                            scope.launch { listState.animateScrollToItem(0) }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp)
+                ) {
+                    if (visibleItems.isEmpty() && !viewModel.isLoadingSpaceFeed) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = viewModel.spaceFeedError ?: "В этом пространстве пока нет вопросов",
+                                    color = TextSecondary,
+                                    fontSize = 14.sp
+                                )
+                            }
                         }
-                    )
-                }
-
-                if (visibleItems.isEmpty() && !viewModel.isLoadingSpaceFeed) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = viewModel.spaceFeedError ?: "В этом пространстве пока нет вопросов",
-                                color = TextSecondary,
-                                fontSize = 14.sp
+                    } else {
+                        itemsIndexed(visibleItems, key = { _, item -> item.id }) { index, topic ->
+                            if (index >= visibleItems.size - 4 && !viewModel.isLoadingMoreSpaceFeed) {
+                                LaunchedEffect(index) {
+                                    viewModel.loadSpaceFeed(reset = false)
+                                }
+                            }
+                            QuestionCard(
+                                topic = topic,
+                                isCompact = viewModel.isCompactMode,
+                                resolvedSpace = viewModel.resolveSpace(topic.spaces?.firstOrNull()) ?: space,
+                                modifier = Modifier.animateItem(),
+                                onClick = { onOpenQuestion(topic.id) },
+                                onAuthorClick = { a -> onOpenUserProfile(a.effectiveUsername()) },
+                                onMentionClick = { m -> onOpenUserProfile(m.label()) },
+                                onSpaceClick = { sp -> viewModel.openSpace(sp) },
+                                onTagClick = onSearchTag,
+                                onUpvote = { viewModel.reactToTopic(topic, 1) },
+                                onDownvote = { viewModel.reactToTopic(topic, 2) },
+                                onBookmark = { viewModel.toggleBookmark(topic) },
+                                onBlockAuthor = { viewModel.blockAuthor(topic.author) }
                             )
                         }
                     }
-                } else {
-                    itemsIndexed(visibleItems, key = { _, item -> item.id }) { index, topic ->
-                        if (index >= visibleItems.size - 4 && !viewModel.isLoadingMoreSpaceFeed) {
-                            LaunchedEffect(index) {
-                                viewModel.loadSpaceFeed(reset = false)
-                            }
-                        }
-                        QuestionCard(
-                            topic = topic,
-                            isCompact = viewModel.isCompactMode,
-                            resolvedSpace = viewModel.resolveSpace(topic.spaces?.firstOrNull()) ?: space,
-                            modifier = Modifier.animateItem(),
-                            onClick = { onOpenQuestion(topic.id) },
-                            onSpaceClick = { sp -> viewModel.openSpace(sp) },
-                            onUpvote = { viewModel.reactToTopic(topic, 1) },
-                            onDownvote = { viewModel.reactToTopic(topic, 2) },
-                            onBookmark = { viewModel.toggleBookmark(topic) },
-                            onBlockAuthor = { viewModel.blockAuthor(topic.author) }
-                        )
-                    }
                 }
+
+                ScrollToTopFab(
+                    visible = showScrollTop,
+                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp)
+                )
             }
         }
     }

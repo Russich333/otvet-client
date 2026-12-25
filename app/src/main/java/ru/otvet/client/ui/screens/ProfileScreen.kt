@@ -14,8 +14,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Refresh
+import android.widget.Toast
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import coil.imageLoader
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,23 +37,40 @@ import ru.otvet.client.data.parser.ContentParser
 import ru.otvet.client.ui.components.KarmaPill
 import ru.otvet.client.ui.components.QuestionCard
 import ru.otvet.client.ui.components.RankPill
+import ru.otvet.client.ui.components.VkIdWebLoginScreen
 import ru.otvet.client.ui.theme.*
 import ru.otvet.client.viewmodel.OtvetViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     viewModel: OtvetViewModel,
     onOpenQuestion: (Long) -> Unit,
     onOpenSpace: (SpaceItem) -> Unit,
-    onOpenBlacklist: () -> Unit
+    onOpenBlacklist: () -> Unit,
+    onOpenUserProfile: (String) -> Unit,
+    onSearchTag: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var showCookieAuth by remember { mutableStateOf(false) }
+    var showVkWebLogin by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         if (viewModel.isLoggedIn) {
             viewModel.refreshProfile()
         }
+    }
+
+    if (showVkWebLogin) {
+        VkIdWebLoginScreen(
+            onSuccess = { uid, uname, avatar, nick ->
+                showVkWebLogin = false
+                viewModel.onWebAuthCompleted(uid, uname, avatar, nick)
+            },
+            onCancel = { showVkWebLogin = false }
+        )
+        return
     }
 
     if (showCookieAuth) {
@@ -64,16 +85,24 @@ fun ProfileScreen(
     }
 
     val profile = viewModel.userProfile
+    val hasAuthHeader = remember(viewModel.sessionValid, viewModel.isLoggedIn) {
+        SessionManager.getAuthorization().isNotBlank() || SessionManager.getCookie().isNotBlank()
+    }
     val tabs = listOf(
         "Вопросы (${viewModel.profileCounts?.topicsCount ?: viewModel.myTopics.size})",
         "Ответы (${viewModel.profileCounts?.repliesCount ?: viewModel.myReplies.size})",
         "Закладки (${viewModel.myBookmarks.size})"
     )
 
-    LazyColumn(
+    PullToRefreshBox(
+        isRefreshing = viewModel.isLoadingProfileContent,
+        onRefresh = { viewModel.refreshProfile() },
         modifier = Modifier
             .fillMaxSize()
-            .background(BgDark),
+            .background(BgDark)
+    ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
@@ -193,41 +222,88 @@ fun ProfileScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
+                    if (viewModel.isLoggedIn && !viewModel.sessionValid) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = DownvoteRed.copy(alpha = 0.14f),
+                            border = BorderStroke(0.75.dp, DownvoteRed.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp)
+                        ) {
+                            Text(
+                                text = "Сессия устарела (401/403). Нажми «Обновить Cookie» и вставь свежий cURL (bash) из DevTools с otvet.mail.ru.",
+                                color = DownvoteRed,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
                     if (viewModel.isLoggedIn) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { showCookieAuth = true },
-                                modifier = Modifier.weight(1f),
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { showVkWebLogin = true },
+                                modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, CardBorder)
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
                             ) {
-                                Text("Обновить Cookie", color = AccentBlueBright, fontSize = 13.sp)
+                                Text(
+                                    text = if (SessionManager.isWebViewAuthEnabled()) {
+                                        "Обновить вход через VK ID (Авто)"
+                                    } else {
+                                        "Перейти на авто-вход VK ID"
+                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    SessionManager.clearSession()
-                                    viewModel.userProfile = null
-                                    viewModel.karma = null
-                                    viewModel.myTopics.clear()
-                                    viewModel.myReplies.clear()
-                                    viewModel.myBookmarks.clear()
-                                    viewModel.refreshProfile()
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, CardBorder)
-                            ) {
-                                Text("Выйти", color = DownvoteRed, fontSize = 13.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { showCookieAuth = true },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, CardBorder)
+                                ) {
+                                    Text("Вставить cURL", color = AccentBlueBright, fontSize = 13.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        SessionManager.clearSession()
+                                        viewModel.userProfile = null
+                                        viewModel.karma = null
+                                        viewModel.myTopics.clear()
+                                        viewModel.myReplies.clear()
+                                        viewModel.myBookmarks.clear()
+                                        viewModel.refreshProfile()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, CardBorder)
+                                ) {
+                                    Text("Выйти", color = DownvoteRed, fontSize = 13.sp)
+                                }
                             }
                         }
                     } else {
-                        Button(
-                            onClick = { showCookieAuth = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
-                        ) {
-                            Text("Войти по Cookie / cURL", fontWeight = FontWeight.SemiBold)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { showVkWebLogin = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
+                            ) {
+                                Text("Войти через VK ID (Автообновление)", fontWeight = FontWeight.SemiBold)
+                            }
+                            OutlinedButton(
+                                onClick = { showCookieAuth = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, CardBorder)
+                            ) {
+                                Text("Войти вручную по Cookie / cURL", color = AccentBlueBright, fontSize = 13.sp)
+                            }
                         }
                     }
                 }
@@ -259,6 +335,64 @@ fun ProfileScreen(
                             checked = viewModel.isCompactMode,
                             onCheckedChange = { viewModel.toggleCompactMode() }
                         )
+                    }
+                    HorizontalDivider(color = CardBorder)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Размер шрифта", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text("Масштаб текста в ленте и ответах", color = TextSecondary, fontSize = 12.sp)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(0.92f to "S", 1.0f to "M", 1.12f to "L").forEach { (scale, label) ->
+                                val selected = kotlin.math.abs(viewModel.fontScaleMultiplier - scale) < 0.03f
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) AccentBlue else SurfaceElevated,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { viewModel.setFontScale(scale) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = label,
+                                            color = if (selected) androidx.compose.ui.graphics.Color.White else TextSecondary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = CardBorder)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                context.imageLoader.memoryCache?.clear()
+                                context.imageLoader.diskCache?.clear()
+                                Toast.makeText(context, "Кэш изображений очищен", Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CleaningServices,
+                            contentDescription = null,
+                            tint = AccentBlueBright,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Очистить кэш фото", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text("Освободить память от загруженных картинок", color = TextSecondary, fontSize = 12.sp)
+                        }
                     }
                     HorizontalDivider(color = CardBorder)
                     Row(
@@ -351,6 +485,7 @@ fun ProfileScreen(
                                     modifier = Modifier.animateItem(),
                                     onClick = { onOpenQuestion(topic.id) },
                                     onSpaceClick = { sp -> onOpenSpace(sp) },
+                                    onTagClick = onSearchTag,
                                     onUpvote = { viewModel.reactToTopic(topic, 1) },
                                     onDownvote = { viewModel.reactToTopic(topic, 2) },
                                     onBookmark = { viewModel.toggleBookmark(topic) }
@@ -376,7 +511,7 @@ fun ProfileScreen(
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp)) {
                                         Text(
-                                            text = "На вопрос: ${rep.topicTitle}",
+                                            text = "На вопрос: ${ContentParser.decodeHtmlEntities(rep.topicTitle)}",
                                             color = TextSecondary,
                                             fontSize = 12.sp,
                                             maxLines = 1,
@@ -413,6 +548,7 @@ fun ProfileScreen(
                                     modifier = Modifier.animateItem(),
                                     onClick = { onOpenQuestion(topic.id) },
                                     onSpaceClick = { sp -> onOpenSpace(sp) },
+                                    onTagClick = onSearchTag,
                                     onUpvote = { viewModel.reactToTopic(topic, 1) },
                                     onDownvote = { viewModel.reactToTopic(topic, 2) },
                                     onBookmark = { viewModel.toggleBookmark(topic) },
@@ -424,6 +560,7 @@ fun ProfileScreen(
                 }
             }
         }
+    }
     }
 }
 
@@ -481,7 +618,7 @@ private fun CookieAuthScreen(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Скопируй запрос как cURL (bash) в DevTools, сохрани в cookie.txt и выбери файл кнопкой ниже.",
+            text = "В DevTools на otvet.mail.ru нажми ПКМ по любому POST/GET запросу к /api/ (например, notifications или answers) → Копировать как cURL (bash) и вставь сюда. Это подхватит и Cookie, и Authorization токен.",
             color = TextSecondary,
             fontSize = 13.sp
         )

@@ -22,7 +22,13 @@ data class AnswersResponse(
 data class AnswersResult(
     val replies: List<ReplyItem>? = null,
     @SerializedName("root_count") val rootCount: Int? = null,
-    @SerializedName("sub_count") val subCount: Int? = null
+    @SerializedName("sub_count") val subCount: Int? = null,
+    val params: AnswersParams? = null
+)
+
+data class AnswersParams(
+    val last: Long? = null,
+    val count: Int? = null
 )
 
 data class SingleAnswerResponse(
@@ -35,6 +41,28 @@ data class SpacesResponse(
 
 data class UnreadResponse(
     val result: Int? = null
+)
+
+data class SubscribedResponse(
+    val result: Boolean? = null
+)
+
+data class ImageUploadResponse(
+    val result: UploadedImageResult? = null
+)
+
+data class UploadedImageResult(
+    val id: Long = 0,
+    val url: String? = null,
+    val size: String? = null,
+    val dimensions: ImageDimensions? = null
+) {
+    fun resolvedUrl(): String? = resolveMediaUrl(url)
+}
+
+data class ImageDimensions(
+    val width: Int = 0,
+    val height: Int = 0
 )
 
 data class KarmaResponse(
@@ -60,7 +88,8 @@ data class UserProfile(
     val avatar: String? = null,
     val bio: String? = null,
     val banner: String? = null,
-    val level: Int = 0,
+    val level: Int = 1,
+    val subscribers: Int = 0,
     @SerializedName("created_at") val createdAt: String? = null
 ) {
     fun displayName(): String {
@@ -74,6 +103,8 @@ data class UserProfile(
     fun rankTitle(): String = levelToRankTitle(level)
 
     fun resolvedAvatarUrl(): String? = resolveMediaUrl(avatar)
+
+    fun resolvedBannerUrl(): String? = resolveMediaUrl(banner)
 }
 
 data class ProfileCountResponse(
@@ -147,6 +178,7 @@ data class TopicItem(
     val spaces: List<SpaceItem>? = null,
     @SerializedName("created_at") val createdAt: String? = null,
     @SerializedName("updated_at") val updatedAt: String? = null,
+    @SerializedName("update_at") val updateAt: String? = null,
     @SerializedName("topic_type") val topicType: Int? = null,
     @SerializedName("is_bookmarked") val isBookmarked: Boolean? = null,
     val bookmarked: Boolean? = null
@@ -166,7 +198,10 @@ data class TopicItem(
 
     fun isSaved(): Boolean = (isBookmarked == true) || (bookmarked == true)
 
-    fun isEdited(): Boolean = !updatedAt.isNullOrBlank() && updatedAt != createdAt
+    fun isEdited(): Boolean {
+        val upd = updatedAt ?: updateAt
+        return !upd.isNullOrBlank() && upd != createdAt
+    }
 }
 
 data class ReplyItem(
@@ -174,11 +209,14 @@ data class ReplyItem(
     val content: JsonElement? = null,
     val author: AuthorItem? = null,
     @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null,
+    @SerializedName("update_at") val updateAt: String? = null,
     @SerializedName("reaction_counter") val reactionCounter: List<ReactionCounter>? = null,
     @SerializedName("user_reaction") val userReaction: Int? = null,
     @SerializedName("is_best") val isBest: Boolean? = null,
     @SerializedName("best_answer") val bestAnswer: Boolean? = null,
     @SerializedName("parent_id") val parentId: Long? = null,
+    @SerializedName("reply_to") val replyTo: Long? = null,
     @SerializedName("reply_to_id") val replyToId: Long? = null,
     @SerializedName("replyToReplyCount") val replyToReplyCount: Int = 0,
     val replies: List<ReplyItem>? = null,
@@ -187,6 +225,11 @@ data class ReplyItem(
 ) {
     fun nestedReplies(): List<ReplyItem> {
         return replies ?: children ?: subReplies ?: emptyList()
+    }
+
+    fun isEdited(): Boolean {
+        val upd = updatedAt ?: updateAt
+        return !upd.isNullOrBlank() && upd != createdAt
     }
 
     fun isMarkedBest(): Boolean = (isBest == true) || (bestAnswer == true)
@@ -210,7 +253,7 @@ data class AuthorItem(
     val nick: String? = null,
     val username: String? = null,
     val avatar: String? = null,
-    val level: Int = 0,
+    val level: Int = 1,
     val rank: String? = null
 ) {
     fun displayName(): String {
@@ -221,6 +264,12 @@ data class AuthorItem(
         return "anonymous"
     }
 
+    fun effectiveUsername(): String {
+        val u = username?.trim().orEmpty()
+        if (u.isNotEmpty()) return u
+        return if (id > 0) "user_$id" else ""
+    }
+
     fun rankTitle(): String {
         val custom = rank?.trim().orEmpty()
         if (custom.isNotEmpty()) return custom
@@ -228,6 +277,15 @@ data class AuthorItem(
     }
 
     fun resolvedAvatarUrl(): String? = resolveMediaUrl(avatar)
+}
+
+data class MentionInfo(
+    val userId: Long = 0,
+    val username: String = "",
+    val nick: String = "",
+    val avatarUrl: String? = null
+) {
+    fun label(): String = username.ifBlank { nick }.ifBlank { "user_$userId" }
 }
 
 data class ReactionCounter(
@@ -292,10 +350,13 @@ data class SpaceItem(
 
 data class NotificationItem(
     val id: String,
+    val groupLabel: String,
     val title: String,
     val body: String,
     val actorName: String,
+    val actorUsername: String,
     val actorAvatar: String?,
+    val extraActorsCount: Int,
     val topicId: Long?,
     val createdAt: String?,
     val isRead: Boolean,
@@ -317,9 +378,10 @@ data class PostAnswerRequest(
     val version: Int = 0,
     @SerializedName("visible_to") val visibleTo: Int = 0,
     val content: Map<String, Any>,
-    val mentions: List<Any> = emptyList(),
+    val mentions: List<Long> = emptyList(),
     @SerializedName("topic_id") val topicId: Long,
-    @SerializedName("parent_id") val parentId: Long? = null
+    @SerializedName("parent_id") val parentId: Long? = null,
+    @SerializedName("reply_to") val replyTo: Long? = null
 )
 
 data class CreateQuestionTag(
@@ -352,16 +414,17 @@ data class BestAnswerRequest(
 )
 
 fun levelToRankTitle(level: Int): String = when (level) {
-    0 -> "Новичок"
-    1 -> "Ученик"
-    2 -> "Знаток"
-    3 -> "Профи"
-    4 -> "Мастер"
-    5 -> "Гуру"
-    6 -> "Мыслитель"
-    7 -> "Мудрец"
-    8 -> "Оракул"
-    9 -> "Гений"
+    0, 1 -> "Новичок"
+    2 -> "Ученик"
+    3 -> "Знаток"
+    4 -> "Профи"
+    5 -> "Мастер"
+    6 -> "Гуру"
+    7 -> "Мыслитель"
+    8 -> "Мудрец"
+    9 -> "Оракул"
+    10 -> "Гений"
+    66 -> "Тролль"
     else -> "Уровень $level"
 }
 

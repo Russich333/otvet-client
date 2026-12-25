@@ -5,7 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import ru.otvet.client.data.parser.ContentParser
+import ru.otvet.client.ui.components.ErrorRetryState
+import ru.otvet.client.ui.components.FeedSkeletonList
 import ru.otvet.client.ui.theme.*
 import ru.otvet.client.viewmodel.OtvetViewModel
 
@@ -35,7 +38,8 @@ import ru.otvet.client.viewmodel.OtvetViewModel
 fun NotificationsScreen(
     viewModel: OtvetViewModel,
     onBack: () -> Unit,
-    onOpenQuestion: (Long) -> Unit
+    onOpenQuestion: (Long) -> Unit,
+    onOpenUserProfile: (String) -> Unit
 ) {
     LaunchedEffect(Unit) {
         viewModel.loadNotifications()
@@ -86,34 +90,16 @@ fun NotificationsScreen(
     ) { padding ->
         when {
             viewModel.isLoadingNotifications && viewModel.notifications.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = AccentBlueBright)
+                Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                    FeedSkeletonList(count = 5)
                 }
             }
             viewModel.notificationsError != null && viewModel.notifications.isEmpty() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(viewModel.notificationsError ?: "Ошибка", color = TextSecondary, fontSize = 14.sp)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(
-                            onClick = { viewModel.loadNotifications() },
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
-                        ) {
-                            Text("Повторить")
-                        }
-                    }
-                }
+                ErrorRetryState(
+                    message = viewModel.notificationsError ?: "Ошибка загрузки",
+                    onRetry = { viewModel.loadNotifications() },
+                    modifier = Modifier.padding(padding)
+                )
             }
             viewModel.notifications.isEmpty() -> {
                 Box(
@@ -135,14 +121,30 @@ fun NotificationsScreen(
                 }
             }
             else -> {
-                LazyColumn(
+                PullToRefreshBox(
+                    isRefreshing = viewModel.isLoadingNotifications,
+                    onRefresh = { viewModel.loadNotifications() },
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(padding),
+                        .padding(padding)
+                ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(viewModel.notifications, key = { it.id }) { notif ->
+                    itemsIndexed(viewModel.notifications, key = { _, item -> item.id }) { index, notif ->
+                        val prevGroup = viewModel.notifications.getOrNull(index - 1)?.groupLabel
+                        if (notif.groupLabel != prevGroup) {
+                            Text(
+                                text = notif.groupLabel,
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                            )
+                        }
+                        val canOpenActor = notif.actorUsername.isNotBlank() && notif.actorUsername != "anonymous"
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -165,30 +167,37 @@ fun NotificationsScreen(
                                     .padding(14.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                if (notif.actorAvatar != null) {
-                                    AsyncImage(
-                                        model = notif.actorAvatar,
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .background(SurfaceElevated),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .background(SurfaceElevated),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Notifications,
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .clickable(enabled = canOpenActor) {
+                                            onOpenUserProfile(notif.actorUsername)
+                                        }
+                                ) {
+                                    if (notif.actorAvatar != null) {
+                                        AsyncImage(
+                                            model = notif.actorAvatar,
                                             contentDescription = null,
-                                            tint = AccentBlueBright,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(SurfaceElevated),
+                                            contentScale = ContentScale.Crop
                                         )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(SurfaceElevated),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Notifications,
+                                                contentDescription = null,
+                                                tint = AccentBlueBright,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
                                     }
                                 }
 
@@ -205,21 +214,31 @@ fun NotificationsScreen(
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                         }
+                                        val actorTitle = if (notif.extraActorsCount > 0) {
+                                            "${notif.actorName} и ещё ${notif.extraActorsCount}"
+                                        } else {
+                                            notif.actorName
+                                        }
                                         Text(
-                                            text = notif.actorName,
+                                            text = actorTitle,
                                             color = TextPrimary,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
+                                            modifier = Modifier
+                                                .weight(1f, fill = false)
+                                                .clickable(enabled = canOpenActor) {
+                                                    onOpenUserProfile(notif.actorUsername)
+                                                }
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = notif.typeLabel,
                                             color = AccentBlueBright,
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1
                                         )
                                         Spacer(modifier = Modifier.weight(1f))
                                         if (!notif.createdAt.isNullOrBlank()) {
@@ -256,6 +275,7 @@ fun NotificationsScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

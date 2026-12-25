@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,28 +21,44 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ru.otvet.client.data.model.SpaceItem
+import ru.otvet.client.ui.components.ErrorRetryState
+import ru.otvet.client.ui.components.FeedSkeletonList
 import ru.otvet.client.ui.components.QuestionCard
-import ru.otvet.client.ui.components.ShowMoreTopBanner
+import ru.otvet.client.ui.components.ScrollToTopFab
 import ru.otvet.client.ui.theme.*
 import ru.otvet.client.viewmodel.FeedMode
 import ru.otvet.client.viewmodel.OtvetViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedScreen(
     viewModel: OtvetViewModel,
     onOpenQuestion: (Long) -> Unit,
-    onOpenSpace: (SpaceItem) -> Unit
+    onOpenSpace: (SpaceItem) -> Unit,
+    onOpenUserProfile: (String) -> Unit,
+    onSearchTag: (String) -> Unit
 ) {
     var modeMenuExpanded by remember { mutableStateOf(false) }
     var rankMenuExpanded by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    val showScrollTop by remember {
+        derivedStateOf { listState.firstVisibleItemIndex >= 4 }
+    }
+
+    LaunchedEffect(viewModel.scrollToTopTrigger) {
+        if (viewModel.scrollToTopTrigger > 0 && listState.firstVisibleItemIndex > 0) {
+            listState.animateScrollToItem(0)
+        }
+    }
+
     val ranks = listOf(
         0 to "Все ранги",
         1 to "Новички",
-        2 to "Знатоки",
-        3 to "Мастера"
+        2 to "Ученики",
+        3 to "Знатоки",
+        5 to "Мастера"
     )
 
     val visibleItems = viewModel.feedItems.filterNot { viewModel.isAuthorBlocked(it.author) }
@@ -172,75 +189,75 @@ fun FeedScreen(
             }
         }
 
-        if (viewModel.isLoadingFeed && visibleItems.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = AccentBlueBright)
+        when {
+            viewModel.isLoadingFeed && visibleItems.isEmpty() -> {
+                FeedSkeletonList(count = 5)
             }
-        } else if (viewModel.feedError != null && visibleItems.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(viewModel.feedError ?: "Ошибка", color = TextSecondary)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = { viewModel.loadFeed(reset = true) },
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
+            viewModel.feedError != null && visibleItems.isEmpty() -> {
+                ErrorRetryState(
+                    message = viewModel.feedError ?: "Ошибка загрузки",
+                    onRetry = { viewModel.loadFeed(reset = true) }
+                )
+            }
+            else -> {
+                PullToRefreshBox(
+                    isRefreshing = viewModel.isLoadingFeed,
+                    onRefresh = { viewModel.loadFeed(reset = true) },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp)
                     ) {
-                        Text("Повторить")
-                    }
-                }
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 16.dp)
-            ) {
-                // Top "Показать ещё" refresh button
-                item(key = "show_more_top") {
-                    ShowMoreTopBanner(
-                        isLoading = viewModel.isLoadingFeed,
-                        onClick = {
-                            viewModel.loadFeed(reset = true)
-                            scope.launch { listState.animateScrollToItem(0) }
-                        }
-                    )
-                }
-
-                itemsIndexed(visibleItems, key = { _, item -> item.id }) { index, topic ->
-                    if (index >= visibleItems.size - 4 && !viewModel.isLoadingMore) {
-                        LaunchedEffect(index) {
-                            viewModel.loadFeed(reset = false)
-                        }
-                    }
-                    QuestionCard(
-                        topic = topic,
-                        isCompact = viewModel.isCompactMode,
-                        resolvedSpace = viewModel.resolveSpace(topic.spaces?.firstOrNull()),
-                        modifier = Modifier.animateItem(),
-                        onClick = { onOpenQuestion(topic.id) },
-                        onSpaceClick = { sp -> onOpenSpace(sp) },
-                        onUpvote = { viewModel.reactToTopic(topic, 1) },
-                        onDownvote = { viewModel.reactToTopic(topic, 2) },
-                        onBookmark = { viewModel.toggleBookmark(topic) },
-                        onBlockAuthor = { viewModel.blockAuthor(topic.author) }
-                    )
-                }
-
-                if (viewModel.isLoadingMore) {
-                    item(key = "loading_more_bottom") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = AccentBlueBright,
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.dp
+                        itemsIndexed(visibleItems, key = { _, item -> item.id }) { index, topic ->
+                            if (index >= visibleItems.size - 4 && !viewModel.isLoadingMore) {
+                                LaunchedEffect(index) {
+                                    viewModel.loadFeed(reset = false)
+                                }
+                            }
+                            QuestionCard(
+                                topic = topic,
+                                isCompact = viewModel.isCompactMode,
+                                resolvedSpace = viewModel.resolveSpace(topic.spaces?.firstOrNull()),
+                                modifier = Modifier.animateItem(),
+                                onClick = { onOpenQuestion(topic.id) },
+                                onAuthorClick = { a -> onOpenUserProfile(a.effectiveUsername()) },
+                                onMentionClick = { m -> onOpenUserProfile(m.label()) },
+                                onSpaceClick = { sp -> onOpenSpace(sp) },
+                                onTagClick = onSearchTag,
+                                onUpvote = { viewModel.reactToTopic(topic, 1) },
+                                onDownvote = { viewModel.reactToTopic(topic, 2) },
+                                onBookmark = { viewModel.toggleBookmark(topic) },
+                                onBlockAuthor = { viewModel.blockAuthor(topic.author) }
                             )
                         }
+
+                        if (viewModel.isLoadingMore) {
+                            item(key = "loading_more_bottom") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = AccentBlueBright,
+                                        modifier = Modifier.size(24.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                }
+                            }
+                        }
                     }
+
+                    ScrollToTopFab(
+                        visible = showScrollTop,
+                        onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(16.dp)
+                    )
                 }
             }
         }

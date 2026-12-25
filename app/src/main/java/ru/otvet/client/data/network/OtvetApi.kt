@@ -2,14 +2,19 @@ package ru.otvet.client.data.network
 
 import com.google.gson.JsonElement
 import okhttp3.Interceptor
+import okhttp3.MultipartBody
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import java.io.IOException
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.Multipart
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 import ru.otvet.client.data.model.*
@@ -80,6 +85,16 @@ interface OtvetApiService {
         @Query("order_by") orderBy: String = "asc"
     ): AnswersResponse
 
+    @GET("api/topic/answers/{topicId}")
+    suspend fun getChildReplies(
+        @Path("topicId") topicId: Long,
+        @Query("reply_id") replyId: Long,
+        @Query("limit") limit: Int = 50,
+        @Query("dir") dir: Int = 0,
+        @Query("sort") sort: String = "id",
+        @Query("order_by") orderBy: String = "asc"
+    ): AnswersResponse
+
     @POST("api/topic/answers")
     suspend fun postAnswer(
         @Header("mt-item-source") itemSource: String = "post",
@@ -91,6 +106,12 @@ interface OtvetApiService {
     suspend fun createQuestion(
         @Body body: CreateQuestionRequest
     ): Response<QuestionResponse>
+
+    @Multipart
+    @POST("api/pictures/images")
+    suspend fun uploadImage(
+        @Part file: MultipartBody.Part
+    ): Response<ImageUploadResponse>
 
     @GET("api/topic/spaces")
     suspend fun getSpaces(): SpacesResponse
@@ -126,17 +147,14 @@ interface OtvetApiService {
     @GET("api/notificator/notifications")
     suspend fun getNotifications(
         @Query("limit") limit: Int = 30,
-        @Query("offset") offset: Int = 0
-    ): Response<JsonElement>
-
-    @GET("api/notificator/notifications/list")
-    suspend fun getNotificationsFallback(
-        @Query("limit") limit: Int = 30,
-        @Query("offset") offset: Int = 0
+        @Query("before") before: Long? = null
     ): Response<JsonElement>
 
     @POST("api/notificator/notifications/read")
     suspend fun markNotificationsRead(): Response<JsonElement>
+
+    @GET("api/auth/me")
+    suspend fun getAuthMe(): Response<JsonElement>
 
     @GET("api/auth/users/{username}")
     suspend fun getUserProfile(
@@ -157,6 +175,23 @@ interface OtvetApiService {
     suspend fun getSubscriptionsCount(
         @Path("userId") userId: Long
     ): SubscriptionCountResponse
+
+    @GET("api/topic/subscriptions/{userId}/subscribed")
+    suspend fun isUserSubscribed(
+        @Path("userId") userId: Long
+    ): SubscribedResponse
+
+    @POST("api/topic/subscriptions/{userId}")
+    suspend fun subscribeUser(
+        @Path("userId") userId: Long,
+        @Body body: Map<String, Any> = emptyMap()
+    ): Response<JsonElement>
+
+    @POST("api/topic/subscriptions/{userId}/unsubscribe")
+    suspend fun unsubscribeUser(
+        @Path("userId") userId: Long,
+        @Body body: Map<String, Any> = emptyMap()
+    ): Response<JsonElement>
 
     @GET("api/topic/profile/{userId}/topics")
     suspend fun getUserTopics(
@@ -190,15 +225,24 @@ object ApiClient {
     private val headerInterceptor = Interceptor { chain ->
         val cookie = SessionManager.getCookie()
         val auth = SessionManager.getAuthorization()
+        val csrf = SessionManager.getCsrfToken()
         val reqBuilder = chain.request().newBuilder()
             .header("User-Agent", SessionManager.getUserAgent())
             .header("Referer", "https://otvet.mail.ru/")
             .header("Origin", "https://otvet.mail.ru")
-            .header("Accept", "*/*")
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Sec-Fetch-Site", "same-origin")
+            .header("Sec-Fetch-Mode", "cors")
+            .header("Sec-Fetch-Dest", "empty")
             .header("mt-lvid", SessionManager.getLvid())
 
         if (auth.isNotBlank()) {
             reqBuilder.header("Authorization", auth)
+        }
+        if (csrf.isNotBlank()) {
+            reqBuilder.header("X-CSRF-Token", csrf)
         }
         if (cookie.isNotBlank()) {
             reqBuilder.header("Cookie", cookie)
@@ -206,10 +250,39 @@ object ApiClient {
         chain.proceed(reqBuilder.build())
     }
 
+    private val retryInterceptor = Interceptor { chain ->
+        val request = chain.request()
+        val isSafeRetry = request.method.equals("GET", ignoreCase = true)
+        val maxAttempts = if (isSafeRetry) 3 else 1
+        var attempt = 0
+        var lastError: IOException? = null
+        while (attempt < maxAttempts) {
+            try {
+                return@Interceptor chain.proceed(request)
+            } catch (e: IOException) {
+                lastError = e
+                attempt++
+                if (attempt >= maxAttempts) throw e
+                try {
+                    Thread.sleep(350L * attempt)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw e
+                }
+            }
+        }
+        throw lastError ?: IOException("Connection failed")
+    }
+
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(headerInterceptor)
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .addInterceptor(retryInterceptor)
+        .retryOnConnectionFailure(true)
+        .connectionPool(ConnectionPool(5, 2, TimeUnit.MINUTES))
+        .pingInterval(20, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
         .build()
 
     val imageOkHttpClient: OkHttpClient = OkHttpClient.Builder()
@@ -223,8 +296,11 @@ object ApiClient {
             }
             chain.proceed(b.build())
         }
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .addInterceptor(retryInterceptor)
+        .retryOnConnectionFailure(true)
+        .connectionPool(ConnectionPool(5, 2, TimeUnit.MINUTES))
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
     val api: OtvetApiService by lazy {

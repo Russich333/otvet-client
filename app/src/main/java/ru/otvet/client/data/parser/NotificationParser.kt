@@ -9,128 +9,106 @@ import ru.otvet.client.data.model.resolveMediaUrl
 object NotificationParser {
 
     fun parseList(root: JsonElement?): List<NotificationItem> {
-        if (root == null || root.isJsonNull) return emptyList()
-        val array = extractArray(root) ?: return emptyList()
-        val out = mutableListOf<NotificationItem>()
-        for ((idx, el) in array.withIndex()) {
-            if (!el.isJsonObject) continue
-            parseSingle(el.asJsonObject, idx)?.let { out.add(it) }
-        }
-        return out
-    }
-
-    private fun extractArray(root: JsonElement): JsonArray? {
-        if (root.isJsonArray) return root.asJsonArray
-        if (!root.isJsonObject) return null
+        if (root == null || root.isJsonNull || !root.isJsonObject) return emptyList()
         val obj = root.asJsonObject
-        val directKeys = listOf("notifications", "items", "list", "data", "feed")
-        for (k in directKeys) {
-            val child = obj.get(k)
-            if (child != null && child.isJsonArray) return child.asJsonArray
-        }
-        val res = obj.get("result")
-        if (res != null && !res.isJsonNull) {
-            if (res.isJsonArray) return res.asJsonArray
-            if (res.isJsonObject) {
-                val resObj = res.asJsonObject
-                for (k in directKeys) {
-                    val child = resObj.get(k)
-                    if (child != null && child.isJsonArray) return child.asJsonArray
+        val res = obj.getObj("result") ?: obj
+        val out = mutableListOf<NotificationItem>()
+
+        val buckets = listOf(
+            "today" to "Сегодня",
+            "day" to "За день",
+            "yesterday" to "Вчера",
+            "week" to "За неделю",
+            "month" to "За месяц",
+            "earlier" to "Ранее",
+            "notifications" to "Уведомления",
+            "items" to "Уведомления"
+        )
+
+        var foundAnyBucket = false
+        for ((key, groupTitle) in buckets) {
+            val arr = res.getArr(key)
+            if (arr != null) {
+                foundAnyBucket = true
+                for ((idx, el) in arr.withIndex()) {
+                    if (el.isJsonObject) {
+                        parseSingle(el.asJsonObject, "${key}_$idx", groupTitle)?.let { out.add(it) }
+                    }
                 }
             }
         }
-        return null
+
+        if (!foundAnyBucket && root.isJsonObject) {
+            val directRes = obj.get("result")
+            if (directRes != null && directRes.isJsonArray) {
+                for ((idx, el) in directRes.asJsonArray.withIndex()) {
+                    if (el.isJsonObject) {
+                        parseSingle(el.asJsonObject, "notif_$idx", "Уведомления")?.let { out.add(it) }
+                    }
+                }
+            }
+        }
+
+        return out
     }
 
-    private fun parseSingle(obj: JsonObject, index: Int): NotificationItem? {
-        val payload = obj.getObj("payload") ?: obj.getObj("data") ?: obj.getObj("meta") ?: obj
-        val id = obj.getStr("id") ?: obj.getLong("id")?.toString() ?: "notif_$index"
+    private fun parseSingle(obj: JsonObject, fallbackId: String, groupLabel: String): NotificationItem? {
+        val id = obj.getLong("id")?.toString() ?: obj.getStr("id") ?: fallbackId
 
-        val actorObj = obj.getObj("author")
+        val authorsArr = obj.getArr("authors")
+        val firstAuthor = authorsArr?.firstOrNull { it.isJsonObject }?.asJsonObject
+            ?: obj.getObj("author")
             ?: obj.getObj("user")
-            ?: obj.getObj("sender")
-            ?: obj.getObj("actor")
-            ?: payload.getObj("author")
-            ?: payload.getObj("user")
-            ?: payload.getObj("sender")
 
-        val actorName = actorObj?.getStr("nick")
-            ?: actorObj?.getStr("username")
-            ?: actorObj?.getStr("name")
-            ?: obj.getStr("actor_name")
-            ?: obj.getStr("author_name")
-            ?: "Ответы Mail"
+        val totalAuthors = authorsArr?.size() ?: if (firstAuthor != null) 1 else 0
+        val extraCount = (totalAuthors - 1).coerceAtLeast(0)
 
-        val actorAvatar = resolveMediaUrl(
-            actorObj?.getStr("avatar")
-                ?: actorObj?.getStr("avatar_url")
-                ?: obj.getStr("avatar")
-                ?: payload.getStr("avatar")
-        )
+        val nick = firstAuthor?.getStr("nick").orEmpty()
+        val username = firstAuthor?.getStr("username").orEmpty()
+        val actorName = when {
+            nick.isNotBlank() -> nick
+            username.isNotBlank() -> username
+            else -> "Ответы Mail"
+        }
+        val actorAvatar = resolveMediaUrl(firstAuthor?.getStr("avatar"))
 
-        val rawType = (obj.getStr("type") ?: obj.getStr("event") ?: obj.getStr("kind") ?: payload.getStr("type") ?: "").lowercase()
-        val typeLabel = when {
-            rawType.contains("best") -> "Лучший ответ"
-            rawType.contains("reply") || rawType.contains("answer") || rawType.contains("comment") -> "Новый ответ"
-            rawType.contains("react") || rawType.contains("like") || rawType.contains("vote") -> "Оценка"
-            rawType.contains("mention") -> "Упоминание"
-            rawType.contains("subscrib") || rawType.contains("follow") -> "Подписка"
-            rawType.contains("karma") || rawType.contains("level") || rawType.contains("rank") -> "Уровень и карма"
-            else -> "Уведомление"
+        val rawType = (obj.getStr("type") ?: "").lowercase()
+        val typeLabel = when (rawType) {
+            "new_topic_reply" -> if (extraCount > 0) "ответили на вопрос" else "ответил(а) на вопрос"
+            "new_reply_reply" -> "ответил(а) на ваш комментарий"
+            "new_reply_mention" -> "упомянул(а) вас"
+            "pin_best_reply" -> "отметил(а) лучший ответ"
+            "reply_removed" -> "модерация"
+            else -> when {
+                rawType.contains("best") -> "лучший ответ"
+                rawType.contains("mention") -> "упоминание"
+                rawType.contains("reply") -> "новый ответ"
+                rawType.contains("react") || rawType.contains("like") -> "оценка"
+                else -> "уведомление"
+            }
         }
 
-        val topicObj = obj.getObj("topic") ?: obj.getObj("question") ?: payload.getObj("topic") ?: payload.getObj("question")
-        val entityObj = obj.getObj("entity") ?: payload.getObj("entity")
-
-        val topicId = obj.getLong("topic_id")
+        val pageUri = obj.getStr("page_uri") ?: obj.getStr("url") ?: obj.getStr("link")
+        val rootType = (obj.getStr("root_type") ?: "").lowercase()
+        val topicId = extractTopicIdFromUrl(pageUri)
+            ?: (if (rootType == "topic") obj.getLong("root_id") else null)
+            ?: obj.getLong("topic_id")
             ?: obj.getLong("question_id")
-            ?: payload.getLong("topic_id")
-            ?: payload.getLong("question_id")
-            ?: topicObj?.getLong("id")
-            ?: entityObj?.getLong("topic_id")
-            ?: entityObj?.getLong("id")
-            ?: extractTopicIdFromUrl(obj.getStr("url") ?: obj.getStr("link") ?: payload.getStr("url") ?: payload.getStr("link"))
 
-        val title = topicObj?.getStr("title")
-            ?: entityObj?.getStr("title")
-            ?: obj.getStr("title")
-            ?: obj.getStr("topic_title")
-            ?: payload.getStr("topic_title")
-            ?: payload.getStr("title")
-            ?: typeLabel
-
-        val rawBodyElement = obj.get("content") ?: payload.get("content") ?: obj.getObj("reply")?.get("content")
-        val bodyFromTipTap = if (rawBodyElement != null && rawBodyElement.isJsonObject) {
-            ContentParser.parse(rawBodyElement).text
-        } else {
-            ""
-        }
-        val body = bodyFromTipTap.ifBlank {
-            obj.getStr("text")
-                ?: obj.getStr("message")
-                ?: obj.getStr("body")
-                ?: payload.getStr("text")
-                ?: payload.getStr("message")
-                ?: payload.getStr("body")
-                ?: ""
-        }
-
-        val createdAt = obj.getStr("created_at")
-            ?: obj.getStr("createdAt")
-            ?: obj.getStr("date")
-            ?: payload.getStr("created_at")
-
-        val isRead = obj.getBool("is_read")
-            ?: obj.getBool("read")
-            ?: obj.getBool("viewed")
-            ?: false
+        val title = ContentParser.decodeHtmlEntities(obj.getStr("title") ?: typeLabel)
+        val body = ContentParser.decodeHtmlEntities(obj.getStr("body") ?: obj.getStr("text") ?: "")
+        val createdAt = obj.getStr("created_at") ?: obj.getStr("createdAt")
+        val isRead = obj.getBool("is_read") ?: obj.getBool("read") ?: false
 
         return NotificationItem(
             id = id,
+            groupLabel = groupLabel,
             title = title,
             body = body,
             actorName = actorName,
+            actorUsername = username,
             actorAvatar = actorAvatar,
+            extraActorsCount = extraCount,
             topicId = topicId?.takeIf { it > 0 },
             createdAt = createdAt,
             isRead = isRead,
@@ -147,6 +125,11 @@ object NotificationParser {
     private fun JsonObject.getObj(key: String): JsonObject? {
         val el = get(key) ?: return null
         return if (el.isJsonObject) el.asJsonObject else null
+    }
+
+    private fun JsonObject.getArr(key: String): JsonArray? {
+        val el = get(key) ?: return null
+        return if (el.isJsonArray) el.asJsonArray else null
     }
 
     private fun JsonObject.getStr(key: String): String? {

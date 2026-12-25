@@ -3,7 +3,10 @@ package ru.otvet.client.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 
 val BgDark = Color(0xFF12161A)
 val CardDark = Color(0xFF1C2127)
@@ -45,9 +48,19 @@ private val OtvetDarkColorScheme = darkColorScheme(
 )
 
 @Composable
-fun OtvetTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = OtvetDarkColorScheme,
-        content = content
+fun OtvetTheme(
+    fontScaleMultiplier: Float = 1.0f,
+    content: @Composable () -> Unit
+) {
+    val currentDensity = LocalDensity.current
+    val adjustedDensity = Density(
+        density = currentDensity.density,
+        fontScale = (currentDensity.fontScale * fontScaleMultiplier).coerceIn(0.85f, 1.35f)
     )
+    CompositionLocalProvider(LocalDensity provides adjustedDensity) {
+        MaterialTheme(
+            colorScheme = OtvetDarkColorScheme,
+            content = content
+        )
+    }
 }

@@ -1,6 +1,11 @@
 package ru.otvet.client.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,7 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,13 +29,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import ru.otvet.client.data.model.AuthorItem
+import ru.otvet.client.data.model.MentionInfo
 import ru.otvet.client.data.model.SpaceItem
 import ru.otvet.client.data.model.TopicItem
 import ru.otvet.client.data.parser.ContentParser
@@ -44,15 +53,20 @@ fun QuestionCard(
     resolvedSpace: SpaceItem? = topic.spaces?.firstOrNull(),
     showSubscribeButton: Boolean = false,
     onClick: () -> Unit,
+    onAuthorClick: ((AuthorItem) -> Unit)? = null,
+    onMentionClick: ((MentionInfo) -> Unit)? = null,
     onSpaceClick: ((SpaceItem) -> Unit)? = null,
+    onTagClick: ((String) -> Unit)? = null,
     onUpvote: () -> Unit,
     onDownvote: () -> Unit,
     onBookmark: () -> Unit,
     onBlockAuthor: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val parsed = remember(topic.content) { ContentParser.parse(topic.content) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var viewingPhotoIndex by remember { mutableStateOf<Int?>(null) }
     var subscribedLocal by remember(topic.id) { mutableStateOf(false) }
 
     val myReact = topic.myReaction()
@@ -76,6 +90,11 @@ fun QuestionCard(
         label = "bookmarkColor"
     )
 
+    val canOpenAuthor = topic.author != null &&
+        topic.author.effectiveUsername().isNotBlank() &&
+        topic.author.effectiveUsername() != "anonymous" &&
+        onAuthorClick != null
+
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -91,36 +110,42 @@ fun QuestionCard(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 14.dp)
         ) {
-            // Header row matching original
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val avatarUrl = topic.author?.resolvedAvatarUrl()
-                if (avatarUrl != null) {
-                    AsyncImage(
-                        model = avatarUrl,
-                        contentDescription = "Аватар",
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(SurfaceElevated),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF0A66C2)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = Color(0xFF0D141C),
-                            modifier = Modifier.size(22.dp)
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = canOpenAuthor) {
+                            topic.author?.let { onAuthorClick?.invoke(it) }
+                        }
+                ) {
+                    if (avatarUrl != null) {
+                        AsyncImage(
+                            model = avatarUrl,
+                            contentDescription = "Аватар",
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(SurfaceElevated),
+                            contentScale = ContentScale.Crop
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xFF0A66C2)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = Color(0xFF0D141C),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
 
@@ -135,7 +160,11 @@ fun QuestionCard(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .clickable(enabled = canOpenAuthor) {
+                                    topic.author?.let { onAuthorClick?.invoke(it) }
+                                }
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -218,6 +247,48 @@ fun QuestionCard(
                         onDismissRequest = { menuExpanded = false },
                         containerColor = SurfaceElevated
                     ) {
+                        if (canOpenAuthor) {
+                            DropdownMenuItem(
+                                text = { Text("Открыть профиль", color = TextPrimary) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Person, contentDescription = null, tint = AccentBlueBright, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    topic.author?.let { onAuthorClick?.invoke(it) }
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Копировать текст", color = TextPrimary) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                val fullCopy = buildString {
+                                    append(ContentParser.decodeHtmlEntities(topic.title))
+                                    if (parsed.text.isNotBlank()) {
+                                        append("\n\n")
+                                        append(parsed.text)
+                                    }
+                                }
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("Вопрос", fullCopy))
+                                Toast.makeText(context, "Текст скопирован", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Открыть в браузере", color = TextPrimary) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                val url = "https://otvet.mail.ru/question/${topic.id}"
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("Поделиться ссылкой", color = TextPrimary) },
                             leadingIcon = {
@@ -250,9 +321,8 @@ fun QuestionCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Title centered like original screenshots 2 & 4 (left-aligned in compact mode)
             Text(
-                text = topic.title,
+                text = ContentParser.decodeHtmlEntities(topic.title),
                 color = TextPrimary,
                 fontSize = if (isCompact) 16.sp else 20.sp,
                 fontWeight = FontWeight.Bold,
@@ -265,32 +335,61 @@ fun QuestionCard(
 
             if (!isCompact && parsed.text.isNotBlank()) {
                 Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = parsed.text,
+                RichContentText(
+                    parsed = parsed,
                     color = TextPrimary.copy(alpha = 0.9f),
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
-                    textAlign = TextAlign.Start,
                     maxLines = if (showSubscribeButton) Int.MAX_VALUE else 5,
-                    overflow = TextOverflow.Ellipsis,
+                    onMentionClick = onMentionClick,
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            viewingPhotoIndex?.let { idx ->
+                FullScreenImageViewer(
+                    images = parsed.images,
+                    initialIndex = idx,
+                    onDismiss = { viewingPhotoIndex = null }
                 )
             }
 
             if (!isCompact && parsed.images.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(parsed.images) { imageUrl ->
-                        AsyncImage(
-                            model = imageUrl,
-                            contentDescription = "Вложение",
+                    itemsIndexed(parsed.images) { index, imageUrl ->
+                        Box(
                             modifier = Modifier
                                 .height(190.dp)
                                 .widthIn(min = 130.dp, max = 280.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(SurfaceElevated),
-                            contentScale = ContentScale.Crop
-                        )
+                                .background(SurfaceElevated)
+                                .clickable { viewingPhotoIndex = index }
+                        ) {
+                            AsyncImage(
+                                model = imageUrl,
+                                contentDescription = "Вложение",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                            if (parsed.images.size > 1) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color.Black.copy(alpha = 0.65f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "${index + 1}/${parsed.images.size}",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -323,10 +422,16 @@ fun QuestionCard(
                     tags.take(3).forEach { tag ->
                         Text(
                             text = "#$tag",
-                            color = TextSecondary,
+                            color = if (onTagClick != null) AccentBlueBright.copy(alpha = 0.85f) else TextSecondary,
                             fontSize = 13.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(enabled = onTagClick != null) {
+                                    onTagClick?.invoke(tag)
+                                }
+                                .padding(horizontal = 2.dp, vertical = 1.dp)
                         )
                     }
                 }
@@ -334,13 +439,15 @@ fun QuestionCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Action bar matching screenshots 2 & 4
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = onUpvote,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onUpvote()
+                    },
                     modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
@@ -363,7 +470,10 @@ fun QuestionCard(
                     fontWeight = FontWeight.Medium
                 )
                 IconButton(
-                    onClick = onDownvote,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onDownvote()
+                    },
                     modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
@@ -404,7 +514,7 @@ fun QuestionCard(
                 IconButton(
                     onClick = {
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            putExtra(Intent.EXTRA_TEXT, "${topic.title}\nhttps://otvet.mail.ru/question/${topic.id}")
+                            putExtra(Intent.EXTRA_TEXT, "${ContentParser.decodeHtmlEntities(topic.title)}\nhttps://otvet.mail.ru/question/${topic.id}")
                             type = "text/plain"
                         }
                         context.startActivity(Intent.createChooser(sendIntent, null))
@@ -422,7 +532,10 @@ fun QuestionCard(
                 Spacer(modifier = Modifier.weight(1f))
 
                 IconButton(
-                    onClick = onBookmark,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onBookmark()
+                    },
                     modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
