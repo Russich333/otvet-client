@@ -176,20 +176,6 @@ interface OtvetApiService {
         @Path("userId") userId: Long
     ): SubscriptionCountResponse
 
-    @GET("api/topic/subscriptions/{userId}/subscribers")
-    suspend fun getUserSubscribers(
-        @Path("userId") userId: Long,
-        @Query("limit") limit: Int = 50,
-        @Query("offset") offset: Int = 0
-    ): Response<JsonElement>
-
-    @GET("api/topic/subscriptions/{userId}/subscriptions")
-    suspend fun getUserSubscriptions(
-        @Path("userId") userId: Long,
-        @Query("limit") limit: Int = 50,
-        @Query("offset") offset: Int = 0
-    ): Response<JsonElement>
-
     @GET("api/topic/subscriptions/{userId}/subscribed")
     suspend fun isUserSubscribed(
         @Path("userId") userId: Long

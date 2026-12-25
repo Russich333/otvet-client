@@ -1169,11 +1169,7 @@ private fun SingleReplyCard(
 
             Spacer(modifier = Modifier.height(9.dp))
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 val myReact = reply.myReaction()
                 Icon(
                     imageVector = Icons.Rounded.ArrowDropUp,
@@ -1309,10 +1305,8 @@ private fun SingleReplyCard(
                                 Text(
                                     text = if (isExpandingFullBranch) "..." else "Вся ветка",
                                     color = AccentBlueBright,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }

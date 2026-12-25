@@ -360,8 +360,7 @@ data class NotificationItem(
     val topicId: Long?,
     val createdAt: String?,
     val isRead: Boolean,
-    val typeLabel: String,
-    val type: String = ""
+    val typeLabel: String
 )
 
 data class BookmarkRequest(

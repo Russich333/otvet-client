@@ -62,50 +62,30 @@ fun MyFeedScreen(
             .fillMaxSize()
             .background(BgDark)
     ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = CardDark,
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MyFeedTab.entries.forEach { tab ->
-                    val selected = viewModel.myFeedTab == tab
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) SurfaceElevated else androidx.compose.ui.graphics.Color.Transparent,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { viewModel.selectMyFeedTab(tab) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = tab.emoji,
-                                fontSize = 13.sp
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = tab.title,
-                                color = if (selected) TextPrimary else TextSecondary,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+            MyFeedTab.entries.forEach { tab ->
+                val selected = viewModel.myFeedTab == tab
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) SurfaceElevated else CardDark,
+                    border = BorderStroke(0.75.dp, if (selected) AccentBlue.copy(alpha = 0.6f) else CardBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { viewModel.selectMyFeedTab(tab) }
+                ) {
+                    Text(
+                        text = tab.title,
+                        color = if (selected) TextPrimary else TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
                 }
             }
         }

@@ -29,7 +29,6 @@ import ru.otvet.client.data.model.AuthorItem
 import ru.otvet.client.data.model.MentionInfo
 import ru.otvet.client.data.model.SpaceItem
 import ru.otvet.client.data.parser.ContentParser
-import ru.otvet.client.ui.components.FollowListDialog
 import ru.otvet.client.ui.components.KarmaPill
 import ru.otvet.client.ui.components.QuestionCard
 import ru.otvet.client.ui.components.RankPill
@@ -50,7 +49,6 @@ fun UserProfileScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
-    var showFollowDialog by remember { mutableStateOf<Boolean?>(null) }
 
     LaunchedEffect(username) {
         if (viewModel.viewingUserProfile?.username?.equals(username, ignoreCase = true) != true) {
@@ -77,19 +75,6 @@ fun UserProfileScreen(
         "Ответы (${viewModel.viewingUserCounts?.repliesCount ?: viewModel.viewingUserReplies.size})",
         "Общение (${viewModel.viewingUserInteractions.size})"
     )
-
-    showFollowDialog?.let { initSubs ->
-        val uid = prof?.id ?: 0L
-        FollowListDialog(
-            initialShowSubscribers = initSubs,
-            users = viewModel.followListUsers,
-            isLoading = viewModel.isLoadingFollowList,
-            errorMessage = viewModel.followListError,
-            onSwitchTab = { isSubs -> viewModel.loadFollowList(uid, isSubs) },
-            onUserClick = { uname -> onOpenUserProfile(uname) },
-            onDismiss = { showFollowDialog = null }
-        )
-    }
 
     Scaffold(
         containerColor = BgDark,
@@ -294,39 +279,12 @@ fun UserProfileScreen(
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${prof?.subscribers ?: 0} подписчиков",
-                                    color = AccentBlueBright,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable(enabled = (prof?.id ?: 0L) > 0L) {
-                                            val uid = prof?.id ?: 0L
-                                            viewModel.loadFollowList(uid, showSubscribers = true)
-                                            showFollowDialog = true
-                                        }
-                                        .padding(vertical = 2.dp)
-                                )
-                                Text(
-                                    text = "Подписки",
-                                    color = AccentBlueBright,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .clickable(enabled = (prof?.id ?: 0L) > 0L) {
-                                            val uid = prof?.id ?: 0L
-                                            viewModel.loadFollowList(uid, showSubscribers = false)
-                                            showFollowDialog = false
-                                        }
-                                        .padding(vertical = 2.dp)
-                                )
-                            }
+                            Text(
+                                text = "${prof?.subscribers ?: 0} подписчиков",
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }

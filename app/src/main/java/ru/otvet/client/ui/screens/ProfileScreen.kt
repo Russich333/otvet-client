@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,7 +36,6 @@ import ru.otvet.client.data.network.SessionManager
 import ru.otvet.client.data.parser.ContentParser
 import ru.otvet.client.ui.components.KarmaPill
 import ru.otvet.client.ui.components.QuestionCard
-import ru.otvet.client.ui.components.FollowListDialog
 import ru.otvet.client.ui.components.RankPill
 import ru.otvet.client.ui.components.VkIdWebLoginScreen
 import ru.otvet.client.ui.theme.*
@@ -56,7 +54,6 @@ fun ProfileScreen(
     val context = LocalContext.current
     var showCookieAuth by remember { mutableStateOf(false) }
     var showVkWebLogin by remember { mutableStateOf(false) }
-    var showFollowDialog by remember { mutableStateOf<Boolean?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -96,19 +93,6 @@ fun ProfileScreen(
         "Ответы (${viewModel.profileCounts?.repliesCount ?: viewModel.myReplies.size})",
         "Закладки (${viewModel.myBookmarks.size})"
     )
-
-    showFollowDialog?.let { initSubs ->
-        val myUid = viewModel.userProfile?.id?.takeIf { it > 0L } ?: SessionManager.getUserId()
-        FollowListDialog(
-            initialShowSubscribers = initSubs,
-            users = viewModel.followListUsers,
-            isLoading = viewModel.isLoadingFollowList,
-            errorMessage = viewModel.followListError,
-            onSwitchTab = { isSubs -> viewModel.loadFollowList(myUid, isSubs) },
-            onUserClick = { uname -> onOpenUserProfile(uname) },
-            onDismiss = { showFollowDialog = null }
-        )
-    }
 
     PullToRefreshBox(
         isRefreshing = viewModel.isLoadingProfileContent,
@@ -225,21 +209,10 @@ fun ProfileScreen(
                                 value = (viewModel.profileCounts?.repliesCount ?: viewModel.myReplies.size).toString(),
                                 label = "Ответов"
                             )
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        val myUid = viewModel.userProfile?.id?.takeIf { it > 0L } ?: SessionManager.getUserId()
-                                        viewModel.loadFollowList(myUid, showSubscribers = false)
-                                        showFollowDialog = false
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                StatColumn(
-                                    value = viewModel.subscriptionsCount.toString(),
-                                    label = "Подписок"
-                                )
-                            }
+                            StatColumn(
+                                value = viewModel.subscriptionsCount.toString(),
+                                label = "Подписок"
+                            )
                             StatColumn(
                                 value = (viewModel.karma?.totalScore ?: 0).toString(),
                                 label = "Карма"
@@ -504,12 +477,7 @@ fun ProfileScreen(
                         if (viewModel.myTopics.isEmpty()) {
                             item { EmptyProfileHint("У вас пока нет вопросов") }
                         } else {
-                            itemsIndexed(viewModel.myTopics, key = { _, item -> item.id }) { index, topic ->
-                        if (index >= viewModel.myTopics.size - 3 && viewModel.hasMoreMyTopics && !viewModel.isLoadingMoreMyTopics) {
-                            LaunchedEffect(index, viewModel.myTopics.size) {
-                                viewModel.loadMoreMyTopics()
-                            }
-                        }
+                            items(viewModel.myTopics, key = { it.id }) { topic ->
                                 QuestionCard(
                                     topic = topic,
                                     isCompact = viewModel.isCompactMode,
@@ -529,12 +497,7 @@ fun ProfileScreen(
                         if (viewModel.myReplies.isEmpty()) {
                             item { EmptyProfileHint("У вас пока нет ответов") }
                         } else {
-                            itemsIndexed(viewModel.myReplies, key = { _, item -> item.id }) { index, rep ->
-                        if (index >= viewModel.myReplies.size - 3 && viewModel.hasMoreMyReplies && !viewModel.isLoadingMoreMyReplies) {
-                            LaunchedEffect(index, viewModel.myReplies.size) {
-                                viewModel.loadMoreMyReplies()
-                            }
-                        }
+                            items(viewModel.myReplies, key = { it.id }) { rep ->
                                 val parsed = remember(rep.content) { ContentParser.parse(rep.content) }
                                 Card(
                                     modifier = Modifier
