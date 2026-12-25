@@ -107,8 +107,8 @@ fun OtvetMainApp(
         listOf(
             BottomTabDef("feed", "Главная", Icons.Rounded.Home, Icons.Outlined.Home),
             BottomTabDef("my_feed", "Моя лента", Icons.Rounded.Favorite, Icons.Outlined.FavoriteBorder),
-            BottomTabDef("spaces", "Пространства", Icons.Rounded.GridView, Icons.Outlined.GridView),
             BottomTabDef("create", "Создать", Icons.Rounded.AddBox, Icons.Outlined.AddBox),
+            BottomTabDef("spaces", "Пространства", Icons.Rounded.GridView, Icons.Outlined.GridView),
             BottomTabDef("profile", "Профиль", Icons.Rounded.Person, Icons.Outlined.Person)
         )
     }
