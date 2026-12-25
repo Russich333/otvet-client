@@ -8,6 +8,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import ru.otvet.client.data.network.ApiClient
 import ru.otvet.client.data.network.BlocklistManager
+import ru.otvet.client.data.network.InteractionLogManager
 import ru.otvet.client.data.network.SessionManager
 
 class OtvetApp : Application(), ImageLoaderFactory {
@@ -15,6 +16,7 @@ class OtvetApp : Application(), ImageLoaderFactory {
         super.onCreate()
         SessionManager.init(this)
         BlocklistManager.init(this)
+        InteractionLogManager.init(this)
     }
 
     override fun newImageLoader(): ImageLoader {

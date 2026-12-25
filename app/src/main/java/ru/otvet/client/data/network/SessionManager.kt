@@ -19,6 +19,7 @@ object SessionManager {
     private const val KEY_COMPACT_MODE = "compact_mode"
     private const val KEY_LVID = "mt_lvid"
     private const val KEY_WEBVIEW_AUTH = "webview_auth_enabled"
+    private const val KEY_LAST_TOKEN_REFRESH = "last_token_refresh_ms"
     private const val KEY_FONT_SCALE = "font_scale_multiplier"
     private const val KEY_SEARCH_HISTORY = "search_history_json"
     private const val KEY_DRAFT_Q_TITLE = "draft_q_title"
@@ -148,6 +149,7 @@ object SessionManager {
         if (markWebViewEnabled) {
             ed.putBoolean(KEY_WEBVIEW_AUTH, true)
             ed.putString(KEY_UA, CLEAN_MOBILE_UA)
+            ed.putLong(KEY_LAST_TOKEN_REFRESH, System.currentTimeMillis())
         }
         ed.apply()
     }
@@ -405,5 +407,14 @@ object SessionManager {
             .remove(KEY_DRAFT_Q_TAGS)
             .remove(KEY_DRAFT_Q_SPACE)
             .apply()
+    }
+
+    fun getLastTokenRefreshAt(): Long = prefs.getLong(KEY_LAST_TOKEN_REFRESH, 0L)
+
+    fun isProactiveRefreshDue(maxAgeMinutes: Long = 25L): Boolean {
+        if (!isWebViewAuthEnabled()) return false
+        val last = getLastTokenRefreshAt()
+        if (last <= 0L) return true
+        return (System.currentTimeMillis() - last) >= maxAgeMinutes * 60_000L
     }
 }

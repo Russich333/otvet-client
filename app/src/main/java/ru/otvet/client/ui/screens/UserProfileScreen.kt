@@ -29,6 +29,7 @@ import ru.otvet.client.data.model.AuthorItem
 import ru.otvet.client.data.model.MentionInfo
 import ru.otvet.client.data.model.SpaceItem
 import ru.otvet.client.data.parser.ContentParser
+import ru.otvet.client.ui.components.FollowListDialog
 import ru.otvet.client.ui.components.KarmaPill
 import ru.otvet.client.ui.components.QuestionCard
 import ru.otvet.client.ui.components.RankPill
@@ -49,6 +50,7 @@ fun UserProfileScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var showFollowDialog by remember { mutableStateOf<Boolean?>(null) }
 
     LaunchedEffect(username) {
         if (viewModel.viewingUserProfile?.username?.equals(username, ignoreCase = true) != true) {
@@ -72,8 +74,22 @@ fun UserProfileScreen(
 
     val tabs = listOf(
         "Посты (${viewModel.viewingUserCounts?.topicsCount ?: viewModel.viewingUserTopics.size})",
-        "Ответы (${viewModel.viewingUserCounts?.repliesCount ?: viewModel.viewingUserReplies.size})"
+        "Ответы (${viewModel.viewingUserCounts?.repliesCount ?: viewModel.viewingUserReplies.size})",
+        "Общение (${viewModel.viewingUserInteractions.size})"
     )
+
+    showFollowDialog?.let { initSubs ->
+        val uid = prof?.id ?: 0L
+        FollowListDialog(
+            initialShowSubscribers = initSubs,
+            users = viewModel.followListUsers,
+            isLoading = viewModel.isLoadingFollowList,
+            errorMessage = viewModel.followListError,
+            onSwitchTab = { isSubs -> viewModel.loadFollowList(uid, isSubs) },
+            onUserClick = { uname -> onOpenUserProfile(uname) },
+            onDismiss = { showFollowDialog = null }
+        )
+    }
 
     Scaffold(
         containerColor = BgDark,
@@ -152,9 +168,9 @@ fun UserProfileScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = CardDark),
-                    border = BorderStroke(0.75.dp, CardBorder)
+                    border = null
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         // Cover banner from API (e.g. CoverProfile-14.svg)
@@ -278,12 +294,39 @@ fun UserProfileScreen(
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = "${prof?.subscribers ?: 0} подписчиков",
-                                color = TextPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${prof?.subscribers ?: 0} подписчиков",
+                                    color = AccentBlueBright,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(enabled = (prof?.id ?: 0L) > 0L) {
+                                            val uid = prof?.id ?: 0L
+                                            viewModel.loadFollowList(uid, showSubscribers = true)
+                                            showFollowDialog = true
+                                        }
+                                        .padding(vertical = 2.dp)
+                                )
+                                Text(
+                                    text = "Подписки",
+                                    color = AccentBlueBright,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(enabled = (prof?.id ?: 0L) > 0L) {
+                                            val uid = prof?.id ?: 0L
+                                            viewModel.loadFollowList(uid, showSubscribers = false)
+                                            showFollowDialog = false
+                                        }
+                                        .padding(vertical = 2.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -308,9 +351,9 @@ fun UserProfileScreen(
                             Text(
                                 text = label,
                                 color = if (selected) TextPrimary else TextSecondary,
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }
                     }
@@ -359,7 +402,7 @@ fun UserProfileScreen(
                         )
                     }
                 }
-            } else {
+            } else if (selectedTab == 1) {
                 if (viewModel.viewingUserReplies.isEmpty()) {
                     item {
                         Box(
@@ -380,9 +423,9 @@ fun UserProfileScreen(
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable { onOpenQuestion(rep.topicId) },
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(20.dp),
                             colors = CardDefaults.cardColors(containerColor = CardDark),
-                            border = BorderStroke(0.75.dp, CardBorder)
+                            border = null
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Text(
@@ -405,6 +448,114 @@ fun UserProfileScreen(
                                     text = ContentParser.formatRelativeTime(rep.createdAt),
                                     color = TextSecondary,
                                     fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (viewModel.isLoadingInteractions && viewModel.viewingUserInteractions.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(28.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = AccentBlueBright)
+                        }
+                    }
+                } else if (viewModel.viewingUserInteractions.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Forum,
+                                    contentDescription = null,
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = "Общих вопросов и переписок пока не найдено",
+                                    color = TextSecondary,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(viewModel.viewingUserInteractions, key = { it.id }) { entry ->
+                        val badgeText = when {
+                            entry.isMine && entry.source == "local" -> "Вы ответили"
+                            !entry.isMine && entry.source == "notification" -> "Вам ответил(а)"
+                            entry.isMine -> "Ваш ответ в общем вопросе"
+                            else -> "Ответ в общем вопросе"
+                        }
+                        val badgeColor = if (entry.isMine) AccentBlueBright else TagPurple
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable { onOpenQuestion(entry.topicId) },
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = CardDark),
+                            border = null
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = badgeColor.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = badgeText,
+                                            color = badgeColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    if (entry.timestampMs > 0L) {
+                                        val iso = remember(entry.timestampMs) {
+                                            java.time.Instant.ofEpochMilli(entry.timestampMs).toString()
+                                        }
+                                        Text(
+                                            text = ContentParser.formatRelativeTime(iso),
+                                            color = TextSecondary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                                if (entry.topicTitle.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = entry.topicTitle,
+                                        color = TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = entry.text,
+                                    color = TextPrimary,
+                                    fontSize = 14.sp,
+                                    lineHeight = 19.sp,
+                                    maxLines = 5,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

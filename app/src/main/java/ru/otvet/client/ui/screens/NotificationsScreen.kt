@@ -41,8 +41,21 @@ fun NotificationsScreen(
     onOpenQuestion: (Long) -> Unit,
     onOpenUserProfile: (String) -> Unit
 ) {
+    var selectedFilter by remember { mutableStateOf("all") }
+
     LaunchedEffect(Unit) {
         viewModel.loadNotifications()
+    }
+
+    val filteredNotifications = remember(viewModel.notifications.toList(), selectedFilter) {
+        when (selectedFilter) {
+            "unread" -> viewModel.notifications.filter { !it.isRead }
+            "replies" -> viewModel.notifications.filter {
+                val t = it.type.lowercase()
+                t.contains("reply") || t.contains("answer") || t.contains("mention")
+            }
+            else -> viewModel.notifications.toList()
+        }
     }
 
     Scaffold(
@@ -133,8 +146,59 @@ fun NotificationsScreen(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    itemsIndexed(viewModel.notifications, key = { _, item -> item.id }) { index, notif ->
-                        val prevGroup = viewModel.notifications.getOrNull(index - 1)?.groupLabel
+                    item(key = "notif_filter_row") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val unreadLocal = viewModel.notifications.count { !it.isRead }
+                            val filters = listOf(
+                                "all" to "Все",
+                                "unread" to if (unreadLocal > 0) "Новые ($unreadLocal)" else "Новые",
+                                "replies" to "Ответы"
+                            )
+                            filters.forEach { (key, label) ->
+                                val active = selectedFilter == key
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (active) AccentBlue.copy(alpha = 0.22f) else CardDark,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { selectedFilter = key }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (active) AccentBlueBright else TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (filteredNotifications.isEmpty()) {
+                        item(key = "notif_filter_empty") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 36.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "В этой категории уведомлений нет",
+                                    color = TextSecondary,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
+
+                    itemsIndexed(filteredNotifications, key = { _, item -> item.id }) { index, notif ->
+                        val prevGroup = filteredNotifications.getOrNull(index - 1)?.groupLabel
                         if (notif.groupLabel != prevGroup) {
                             Text(
                                 text = notif.groupLabel,

@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -164,6 +165,25 @@ fun OtvetMainApp(
             }
         }
         onDeepLinkConsumed()
+    }
+
+
+    LaunchedEffect(Unit) {
+        // Proactive token refresh before short sdc/Authorization token expires
+        while (true) {
+            if (SessionManager.isProactiveRefreshDue(25L)) {
+                viewModel.triggerSilentSessionRefresh()
+            }
+            delay(5 * 60_000L)
+        }
+    }
+
+    LaunchedEffect(viewModel.isLoggedIn) {
+        if (!viewModel.isLoggedIn) return@LaunchedEffect
+        while (true) {
+            viewModel.pollUnreadCount()
+            delay(45_000L)
+        }
     }
 
     var lastBackPressTime by remember { mutableLongStateOf(0L) }

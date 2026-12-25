@@ -112,7 +112,8 @@ object NotificationParser {
             topicId = topicId?.takeIf { it > 0 },
             createdAt = createdAt,
             isRead = isRead,
-            typeLabel = typeLabel
+            typeLabel = typeLabel,
+            type = rawType
         )
     }
 

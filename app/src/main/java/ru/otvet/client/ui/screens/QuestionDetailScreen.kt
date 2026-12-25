@@ -596,51 +596,11 @@ fun QuestionDetailScreen(
 
                         Spacer(modifier = Modifier.weight(1f))
 
-                        val hasAnyBranches = viewModel.currentAnswers.any { it.replyToReplyCount > 0 }
-                        if (hasAnyBranches) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFF1A283A),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = !viewModel.isExpandingAllBranches) {
-                                        viewModel.expandAllBranches(topicId)
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (viewModel.isExpandingAllBranches) {
-                                        CircularProgressIndicator(
-                                            color = AccentBlueBright,
-                                            modifier = Modifier.size(13.dp),
-                                            strokeWidth = 2.dp
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.UnfoldMore,
-                                            contentDescription = null,
-                                            tint = AccentBlueBright,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (viewModel.isExpandingAllBranches) "Загрузка..." else "Развернуть всё",
-                                        color = AccentBlueBright,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        } else {
-                            Text(
-                                text = "${viewModel.currentAnswers.size}",
-                                color = TextSecondary,
-                                fontSize = 12.sp
-                            )
-                        }
+                        Text(
+                            text = "${viewModel.currentAnswers.size}",
+                            color = TextSecondary,
+                            fontSize = 12.sp
+                        )
                     }
                 }
 
@@ -759,6 +719,13 @@ private fun ReplyNodeRecursive(
         loadedChildCount = children.size,
         branchExpanded = branchExpanded,
         isBranchLoading = isBranchLoading,
+        isExpandingFullBranch = depth == 0 && viewModel.expandingBranchRootIds[reply.id] == true,
+        onExpandFullBranch = if (depth == 0 && totalChildCount > 0) {
+            {
+                branchExpanded = true
+                viewModel.expandSingleBranch(topicId, reply.id)
+            }
+        } else null,
         onToggleBranch = {
             if (children.isEmpty()) {
                 branchExpanded = true
@@ -848,6 +815,8 @@ private fun SingleReplyCard(
     loadedChildCount: Int,
     branchExpanded: Boolean,
     isBranchLoading: Boolean,
+    isExpandingFullBranch: Boolean = false,
+    onExpandFullBranch: (() -> Unit)? = null,
     onToggleBranch: () -> Unit,
     onUpvote: () -> Unit,
     onDownvote: () -> Unit,
@@ -1200,7 +1169,11 @@ private fun SingleReplyCard(
 
             Spacer(modifier = Modifier.height(9.dp))
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 val myReact = reply.myReaction()
                 Icon(
                     imageVector = Icons.Rounded.ArrowDropUp,
@@ -1300,6 +1273,46 @@ private fun SingleReplyCard(
                                     color = AccentBlueBright,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    if (onExpandFullBranch != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = SurfaceElevated,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = !isExpandingFullBranch) { onExpandFullBranch() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (isExpandingFullBranch) {
+                                    CircularProgressIndicator(
+                                        color = AccentBlueBright,
+                                        modifier = Modifier.size(12.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.UnfoldMore,
+                                        contentDescription = "Развернуть всю ветку",
+                                        tint = AccentBlueBright,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = if (isExpandingFullBranch) "..." else "Вся ветка",
+                                    color = AccentBlueBright,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }

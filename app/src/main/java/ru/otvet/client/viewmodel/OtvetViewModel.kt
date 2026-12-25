@@ -22,6 +22,8 @@ import ru.otvet.client.data.model.*
 import ru.otvet.client.data.network.ApiClient
 import ru.otvet.client.data.network.BlockedUser
 import ru.otvet.client.data.network.BlocklistManager
+import ru.otvet.client.data.network.InteractionEntry
+import ru.otvet.client.data.network.InteractionLogManager
 import ru.otvet.client.data.network.SessionManager
 import ru.otvet.client.data.parser.ContentParser
 import ru.otvet.client.data.parser.NotificationParser
@@ -31,9 +33,10 @@ enum class FeedMode(val title: String) {
     RECOMMENDATIONS("Популярное")
 }
 
-enum class MyFeedTab(val title: String) {
-    RECOMMENDATIONS("Рекомендации"),
-    SUBSCRIPTIONS("Подписки")
+enum class MyFeedTab(val title: String, val emoji: String) {
+    ALL("Все", "☕"),
+    SPACES("Пространства", "💡"),
+    USERS("Пользователи", "🦸")
 }
 
 enum class AnswerSortMode {
@@ -56,13 +59,14 @@ class OtvetViewModel : ViewModel() {
     var scrollToTopTrigger by mutableIntStateOf(0)
     var isSendingAnswer by mutableStateOf(false)
     var isExpandingAllBranches by mutableStateOf(false)
+    val expandingBranchRootIds = mutableStateMapOf<Long, Boolean>()
 
     // My feed (tab 2)
     val myFeedItems = mutableStateListOf<TopicItem>()
     var isLoadingMyFeed by mutableStateOf(false)
     var isLoadingMoreMyFeed by mutableStateOf(false)
     var myFeedError by mutableStateOf<String?>(null)
-    var myFeedTab by mutableStateOf(MyFeedTab.RECOMMENDATIONS)
+    var myFeedTab by mutableStateOf(MyFeedTab.ALL)
 
     // Spaces & space feed (tab 4)
     val spaces = mutableStateListOf<SpaceItem>()
@@ -106,6 +110,11 @@ class OtvetViewModel : ViewModel() {
     var viewingUserSubscribed by mutableStateOf(false)
     val viewingUserTopics = mutableStateListOf<TopicItem>()
     val viewingUserReplies = mutableStateListOf<UserProfileReply>()
+    val viewingUserInteractions = mutableStateListOf<InteractionEntry>()
+    var isLoadingInteractions by mutableStateOf(false)
+    val followListUsers = mutableStateListOf<AuthorItem>()
+    var isLoadingFollowList by mutableStateOf(false)
+    var followListError by mutableStateOf<String?>(null)
     var isLoadingViewingUser by mutableStateOf(false)
     var viewingUserError by mutableStateOf<String?>(null)
 
@@ -134,6 +143,11 @@ class OtvetViewModel : ViewModel() {
     val myReplies = mutableStateListOf<UserProfileReply>()
     val myBookmarks = mutableStateListOf<TopicItem>()
     var isLoadingProfileContent by mutableStateOf(false)
+    var isLoadingMoreMyTopics by mutableStateOf(false)
+    var isLoadingMoreMyReplies by mutableStateOf(false)
+    var hasMoreMyTopics by mutableStateOf(true)
+    var hasMoreMyReplies by mutableStateOf(true)
+    private var recommendationsScrollSession: String = java.util.UUID.randomUUID().toString()
 
     init {
         blockedUsers.addAll(BlocklistManager.getAll())
@@ -338,25 +352,71 @@ class OtvetViewModel : ViewModel() {
         if (userId <= 0) return
         isLoadingProfileContent = true
         viewModelScope.launch {
+            hasMoreMyTopics = true
+            hasMoreMyReplies = true
             try {
-                val topicsResp = ApiClient.api.getUserTopics(userId)
+                val topicsResp = ApiClient.api.getUserTopics(userId, limit = 20, pos = 0, dir = 0)
+                val fetchedTopics = topicsResp.result?.feed.orEmpty()
                 myTopics.clear()
-                myTopics.addAll(topicsResp.result?.feed.orEmpty())
+                myTopics.addAll(fetchedTopics)
+                hasMoreMyTopics = fetchedTopics.size >= 20
             } catch (_: Exception) {
             }
             try {
-                val repliesResp = ApiClient.api.getUserReplies(userId)
+                val repliesResp = ApiClient.api.getUserReplies(userId, limit = 20, pos = 0, dir = 0)
+                val fetchedReplies = repliesResp.result?.replies.orEmpty()
                 myReplies.clear()
-                myReplies.addAll(repliesResp.result?.replies.orEmpty())
+                myReplies.addAll(fetchedReplies)
+                hasMoreMyReplies = fetchedReplies.size >= 20
             } catch (_: Exception) {
             }
             try {
-                val bmResp = ApiClient.api.getBookmarks()
+                val bmResp = ApiClient.api.getBookmarks(limit = 50, pos = 0, dir = 0)
                 myBookmarks.clear()
                 myBookmarks.addAll(bmResp.result?.bookmarks.orEmpty().mapNotNull { it.entity })
             } catch (_: Exception) {
             }
             isLoadingProfileContent = false
+        }
+    }
+
+    fun loadMoreMyTopics() {
+        val uid = userProfile?.id?.takeIf { it > 0L } ?: SessionManager.getUserId()
+        if (uid <= 0L || isLoadingMoreMyTopics || !hasMoreMyTopics) return
+        val lastId = myTopics.lastOrNull()?.id ?: return
+        isLoadingMoreMyTopics = true
+        viewModelScope.launch {
+            try {
+                val resp = ApiClient.api.getUserTopics(userId = uid, limit = 20, pos = lastId, dir = 1)
+                val fetched = resp.result?.feed.orEmpty()
+                val existing = myTopics.map { it.id }.toSet()
+                val unique = fetched.filter { it.id !in existing }
+                myTopics.addAll(unique)
+                hasMoreMyTopics = unique.isNotEmpty() && fetched.size >= 20
+            } catch (_: Exception) {
+            } finally {
+                isLoadingMoreMyTopics = false
+            }
+        }
+    }
+
+    fun loadMoreMyReplies() {
+        val uid = userProfile?.id?.takeIf { it > 0L } ?: SessionManager.getUserId()
+        if (uid <= 0L || isLoadingMoreMyReplies || !hasMoreMyReplies) return
+        val lastId = myReplies.lastOrNull()?.id ?: return
+        isLoadingMoreMyReplies = true
+        viewModelScope.launch {
+            try {
+                val resp = ApiClient.api.getUserReplies(userId = uid, limit = 20, pos = lastId, dir = 1)
+                val fetched = resp.result?.replies.orEmpty()
+                val existing = myReplies.map { it.id }.toSet()
+                val unique = fetched.filter { it.id !in existing }
+                myReplies.addAll(unique)
+                hasMoreMyReplies = unique.isNotEmpty() && fetched.size >= 20
+            } catch (_: Exception) {
+            } finally {
+                isLoadingMoreMyReplies = false
+            }
         }
     }
 
@@ -371,6 +431,8 @@ class OtvetViewModel : ViewModel() {
         viewingUserSubscribed = false
         viewingUserTopics.clear()
         viewingUserReplies.clear()
+        viewingUserInteractions.clear()
+        viewingUserInteractions.addAll(InteractionLogManager.getForUser(fallbackId, cleanUname))
         viewingUserProfile = UserProfile(
             id = fallbackId,
             username = cleanUname,
@@ -384,6 +446,9 @@ class OtvetViewModel : ViewModel() {
                 viewingUserProfile = prof
                 val uid = prof.id
                 if (uid > 0) {
+                    launch {
+                        loadUserInteractions(uid, prof.username.orEmpty().ifBlank { cleanUname }, prof.nick.orEmpty())
+                    }
                     launch {
                         try {
                             viewingUserKarma = ApiClient.api.getKarma(uid).result
@@ -454,6 +519,184 @@ class OtvetViewModel : ViewModel() {
         }
     }
 
+
+
+    fun loadFollowList(userId: Long, showSubscribers: Boolean) {
+        if (userId <= 0L) {
+            followListUsers.clear()
+            followListError = "Не удалось определить ID пользователя"
+            return
+        }
+        isLoadingFollowList = true
+        followListError = null
+        followListUsers.clear()
+        viewModelScope.launch {
+            try {
+                val resp = if (showSubscribers) {
+                    ApiClient.api.getUserSubscribers(userId = userId, limit = 50, offset = 0)
+                } else {
+                    ApiClient.api.getUserSubscriptions(userId = userId, limit = 50, offset = 0)
+                }
+                if (resp.isSuccessful) {
+                    val parsed = parseFollowUsers(resp.body())
+                    followListUsers.addAll(parsed)
+                    if (parsed.isEmpty()) {
+                        followListError = if (showSubscribers) "Подписчиков пока нет" else "Подписок пока нет"
+                    }
+                } else {
+                    followListError = "Список недоступен или скрыт (код ${resp.code()})"
+                }
+            } catch (e: Exception) {
+                followListError = ContentParser.friendlyError(e)
+            } finally {
+                isLoadingFollowList = false
+            }
+        }
+    }
+
+    private fun parseFollowUsers(root: com.google.gson.JsonElement?): List<AuthorItem> {
+        if (root == null || root.isJsonNull) return emptyList()
+        val array = when {
+            root.isJsonArray -> root.asJsonArray
+            root.isJsonObject -> {
+                val obj = root.asJsonObject
+                val res = obj.get("result")
+                when {
+                    res != null && res.isJsonArray -> res.asJsonArray
+                    res != null && res.isJsonObject -> {
+                        val rObj = res.asJsonObject
+                        rObj.getAsJsonArray("users")
+                            ?: rObj.getAsJsonArray("subscribers")
+                            ?: rObj.getAsJsonArray("subscriptions")
+                            ?: rObj.getAsJsonArray("items")
+                            ?: rObj.getAsJsonArray("list")
+                    }
+                    else -> obj.getAsJsonArray("users") ?: obj.getAsJsonArray("items")
+                }
+            }
+            else -> null
+        } ?: return emptyList()
+
+        val out = mutableListOf<AuthorItem>()
+        for (el in array) {
+            if (!el.isJsonObject) continue
+            val o = el.asJsonObject
+            val uObj = o.getAsJsonObject("user") ?: o.getAsJsonObject("author") ?: o
+            val id = uObj.get("id")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
+            val uname = uObj.get("username")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            val nick = uObj.get("nick")?.takeIf { it.isJsonPrimitive }?.asString
+            val avatar = uObj.get("avatar")?.takeIf { it.isJsonPrimitive }?.asString
+            val level = uObj.get("level")?.takeIf { it.isJsonPrimitive }?.asInt ?: 1
+            if (id > 0L || uname.isNotBlank() || !nick.isNullOrBlank()) {
+                out.add(AuthorItem(id = id, username = uname, nick = nick, avatar = avatar, level = level))
+            }
+        }
+        return out
+    }
+
+    fun loadUserInteractions(otherUserId: Long, otherUsername: String, otherNick: String = "") {
+        val cleanUname = otherUsername.trim().removePrefix("@")
+        isLoadingInteractions = true
+        viewModelScope.launch {
+            try {
+                val merged = mutableListOf<InteractionEntry>()
+                merged.addAll(InteractionLogManager.getForUser(otherUserId, cleanUname))
+
+                val myId = userProfile?.id?.takeIf { it > 0L } ?: SessionManager.getUserId()
+                if (myId > 0L && otherUserId > 0L && myId != otherUserId) {
+                    val myTopicsList = if (myTopics.isNotEmpty()) myTopics.toList() else {
+                        try { ApiClient.api.getUserTopics(myId).result?.feed.orEmpty() } catch (_: Exception) { emptyList() }
+                    }
+                    val myRepliesList = if (myReplies.isNotEmpty()) myReplies.toList() else {
+                        try { ApiClient.api.getUserReplies(myId).result?.replies.orEmpty() } catch (_: Exception) { emptyList() }
+                    }
+                    val otherTopicsList = if (viewingUserTopics.isNotEmpty()) viewingUserTopics.toList() else {
+                        try { ApiClient.api.getUserTopics(otherUserId).result?.feed.orEmpty() } catch (_: Exception) { emptyList() }
+                    }
+                    val otherRepliesList = if (viewingUserReplies.isNotEmpty()) viewingUserReplies.toList() else {
+                        try { ApiClient.api.getUserReplies(otherUserId).result?.replies.orEmpty() } catch (_: Exception) { emptyList() }
+                    }
+
+                    val myTopicIds = buildSet {
+                        myTopicsList.forEach { add(it.id) }
+                        myRepliesList.forEach { add(it.topicId) }
+                    }
+                    val otherTopicIds = buildSet {
+                        otherTopicsList.forEach { add(it.id) }
+                        otherRepliesList.forEach { add(it.topicId) }
+                    }
+                    val sharedIds = myTopicIds.intersect(otherTopicIds)
+
+                    if (sharedIds.isNotEmpty()) {
+                        val titlesById = mutableMapOf<Long, String>()
+                        myTopicsList.forEach { titlesById[it.id] = ContentParser.decodeHtmlEntities(it.title) }
+                        otherTopicsList.forEach { titlesById[it.id] = ContentParser.decodeHtmlEntities(it.title) }
+                        myRepliesList.forEach { if (it.topicTitle.isNotBlank()) titlesById[it.topicId] = ContentParser.decodeHtmlEntities(it.topicTitle) }
+                        otherRepliesList.forEach { if (it.topicTitle.isNotBlank()) titlesById[it.topicId] = ContentParser.decodeHtmlEntities(it.topicTitle) }
+
+                        fun parseTs(iso: String?): Long {
+                            if (iso.isNullOrBlank()) return 0L
+                            return try {
+                                java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+                            } catch (_: Exception) {
+                                0L
+                            }
+                        }
+
+                        myRepliesList.filter { it.topicId in sharedIds }.forEach { rep ->
+                            val txt = ContentParser.parse(rep.content).text.trim()
+                            merged.add(
+                                InteractionEntry(
+                                    id = "shared_my_rep_${rep.id}",
+                                    otherUserId = otherUserId,
+                                    otherUsername = cleanUname,
+                                    otherNick = otherNick,
+                                    topicId = rep.topicId,
+                                    topicTitle = titlesById[rep.topicId] ?: "Вопрос #${rep.topicId}",
+                                    text = txt.ifBlank { "Ваш ответ в общем вопросе" },
+                                    isMine = true,
+                                    timestampMs = parseTs(rep.createdAt),
+                                    source = "shared_topic"
+                                )
+                            )
+                        }
+
+                        otherRepliesList.filter { it.topicId in sharedIds }.forEach { rep ->
+                            val txt = ContentParser.parse(rep.content).text.trim()
+                            merged.add(
+                                InteractionEntry(
+                                    id = "shared_other_rep_${rep.id}",
+                                    otherUserId = otherUserId,
+                                    otherUsername = cleanUname,
+                                    otherNick = otherNick,
+                                    topicId = rep.topicId,
+                                    topicTitle = titlesById[rep.topicId] ?: "Вопрос #${rep.topicId}",
+                                    text = txt.ifBlank { "Ответ собеседника в общем вопросе" },
+                                    isMine = false,
+                                    timestampMs = parseTs(rep.createdAt),
+                                    source = "shared_topic"
+                                )
+                            )
+                        }
+                    }
+                }
+
+                val seen = mutableSetOf<String>()
+                val deduped = merged
+                    .sortedByDescending { it.timestampMs }
+                    .filter { entry ->
+                        val k = "${entry.topicId}_${entry.isMine}_${entry.text.trim().take(50)}"
+                        seen.add(k)
+                    }
+
+                viewingUserInteractions.clear()
+                viewingUserInteractions.addAll(deduped)
+            } finally {
+                isLoadingInteractions = false
+            }
+        }
+    }
+
     fun loadNotifications() {
         if (isLoadingNotifications) return
         isLoadingNotifications = true
@@ -483,6 +726,27 @@ class OtvetViewModel : ViewModel() {
                     val parsed = NotificationParser.parseList(resp.body())
                     notifications.clear()
                     notifications.addAll(parsed)
+                    parsed.forEach { n ->
+                        val t = n.type.lowercase()
+                        if ((t.contains("reply") || t.contains("answer") || t.contains("mention")) &&
+                            n.topicId != null && n.topicId > 0L && n.actorUsername.isNotBlank()
+                        ) {
+                            InteractionLogManager.record(
+                                InteractionEntry(
+                                    id = "notif_${n.id}",
+                                    otherUserId = 0L,
+                                    otherUsername = n.actorUsername,
+                                    otherNick = n.actorName,
+                                    topicId = n.topicId,
+                                    topicTitle = n.title,
+                                    text = n.body.ifBlank { n.title },
+                                    isMine = false,
+                                    timestampMs = System.currentTimeMillis(),
+                                    source = "notification"
+                                )
+                            )
+                        }
+                    }
                 } else if (resp.code() == 401 || resp.code() == 403) {
                     if (SessionManager.isWebViewAuthEnabled() && silentRefreshTrigger == 0) {
                         triggerSilentSessionRefresh { loadNotifications() }
@@ -609,16 +873,44 @@ class OtvetViewModel : ViewModel() {
 
         viewModelScope.launch {
             try {
+                val lastId = if (reset) 0L else (myFeedItems.lastOrNull()?.id ?: 0L)
+                val dir = if (lastId == 0L) 0 else 1
                 val response = when (myFeedTab) {
-                    MyFeedTab.RECOMMENDATIONS -> ApiClient.api.getRecommendations()
-                    MyFeedTab.SUBSCRIPTIONS -> {
-                        val lastId = if (reset) 0L else (myFeedItems.lastOrNull()?.id ?: 0L)
-                        val dir = if (lastId == 0L) 0 else 1
-                        try {
-                            ApiClient.api.getSubscriptionsFeed(limit = 20, pos = lastId, dir = dir)
-                        } catch (_: Exception) {
-                            ApiClient.api.getRecommendations()
-                        }
+                    MyFeedTab.ALL -> ApiClient.api.getSubscriptionsFeed(
+                        limit = 20,
+                        pos = lastId,
+                        dir = dir,
+                        storage = "subscriptions"
+                    )
+                    MyFeedTab.SPACES -> try {
+                        ApiClient.api.getSubscriptionsFeed(
+                            limit = 20,
+                            pos = lastId,
+                            dir = dir,
+                            storage = "subscriptions_spaces"
+                        )
+                    } catch (_: Exception) {
+                        ApiClient.api.getSubscriptionsFeed(
+                            limit = 20,
+                            pos = lastId,
+                            dir = dir,
+                            storage = "subscriptions"
+                        )
+                    }
+                    MyFeedTab.USERS -> try {
+                        ApiClient.api.getSubscriptionsFeed(
+                            limit = 20,
+                            pos = lastId,
+                            dir = dir,
+                            storage = "subscriptions_users"
+                        )
+                    } catch (_: Exception) {
+                        ApiClient.api.getSubscriptionsFeed(
+                            limit = 20,
+                            pos = lastId,
+                            dir = dir,
+                            storage = "subscriptions"
+                        )
                     }
                 }
                 val newItems = response.result?.feed.orEmpty()
@@ -768,6 +1060,69 @@ class OtvetViewModel : ViewModel() {
         }
     }
 
+
+
+    fun expandSingleBranch(topicId: Long, rootReplyId: Long) {
+        if (expandingBranchRootIds[rootReplyId] == true) return
+        expandingBranchRootIds[rootReplyId] = true
+        viewModelScope.launch {
+            try {
+                val queue = ArrayDeque<Long>()
+                val visited = mutableSetOf<Long>()
+                queue.add(rootReplyId)
+                while (queue.isNotEmpty() && visited.size < 35) {
+                    val parentId = queue.removeFirst()
+                    if (!visited.add(parentId)) continue
+                    val existing = loadedChildReplies[parentId]
+                    val list = if (existing != null) {
+                        existing
+                    } else {
+                        try {
+                            val resp = ApiClient.api.getChildReplies(
+                                topicId = topicId,
+                                replyId = parentId,
+                                limit = 50
+                            )
+                            val fetched = resp.result?.replies.orEmpty()
+                            loadedChildReplies[parentId] = fetched
+                            fetched
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
+                    list.forEach { child ->
+                        if (child.replyToReplyCount > 0 || child.nestedReplies().isNotEmpty()) {
+                            queue.add(child.id)
+                        }
+                    }
+                }
+            } finally {
+                expandingBranchRootIds[rootReplyId] = false
+            }
+        }
+    }
+
+    fun pollUnreadCount() {
+        if (!SessionManager.hasValidAuthTokens()) return
+        viewModelScope.launch {
+            try {
+                val resp = ApiClient.api.getUnreadNotifications()
+                resp.result?.let { count ->
+                    unreadCount = count
+                    sessionValid = true
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun markNotificationReadLocal(notificationId: String) {
+        val idx = notifications.indexOfFirst { it.id == notificationId }
+        if (idx >= 0 && !notifications[idx].isRead) {
+            notifications[idx] = notifications[idx].copy(isRead = true)
+            if (unreadCount > 0) unreadCount--
+        }
+    }
 
     fun expandAllBranches(topicId: Long) {
         if (isExpandingAllBranches) return
@@ -1088,6 +1443,22 @@ class OtvetViewModel : ViewModel() {
                     val targetToReload = targetId
                     val rootToReload = rootId
                     if (isThreadComposer) {
+                        replyTargetMention?.let { m ->
+                            InteractionLogManager.record(
+                                InteractionEntry(
+                                    id = "local_reply_${qId}_${System.currentTimeMillis()}",
+                                    otherUserId = m.userId,
+                                    otherUsername = m.username.ifBlank { m.label() },
+                                    otherNick = m.nick,
+                                    topicId = qId,
+                                    topicTitle = ContentParser.decodeHtmlEntities(currentQuestion?.title.orEmpty()),
+                                    text = cleanText,
+                                    isMine = true,
+                                    timestampMs = System.currentTimeMillis(),
+                                    source = "local"
+                                )
+                            )
+                        }
                         clearReplyTarget()
                     } else {
                         clearAttachments()
